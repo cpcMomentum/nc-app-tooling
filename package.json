@@ -17,13 +17,15 @@
         "nc-dev-testkonten": "bin/dev-testkonten.mjs",
         "nc-timezone-check": "bin/timezone-check.mjs",
         "nc-design-check": "bin/design-check.mjs",
-        "nc-install-check": "bin/install-check.mjs"
+        "nc-install-check": "bin/install-check.mjs",
+        "nc-mcp-sync": "bin/mcp-sync.mjs"
     },
     "scripts": {
         "test": "node --test tests/*.test.mjs"
     },
     "files": [
         "bin",
+        "mcp/src",
         "docs/design-system.md",
         "hooks"
     ],

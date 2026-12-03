@@ -1,0 +1,32 @@
+{
+    "name": "cpcmomentum/nc-mcp-kit",
+    "description": "MCP-Kern der Werk-Apps, nur fuer die Tests in nc-app-tooling; Apps uebernehmen ihn per nc-mcp-sync",
+    "type": "library",
+    "license": "AGPL-3.0-or-later",
+    "require": {
+        "php": "^8.2"
+    },
+    "require-dev": {
+        "phpunit/phpunit": "^10.5",
+        "nextcloud/ocp": "^33.0 || ^34.0"
+    },
+    "autoload": {
+        "psr-4": {
+            "NcAppTooling\\Mcp\\Core\\": "src/"
+        }
+    },
+    "autoload-dev": {
+        "psr-4": {
+            "NcAppTooling\\Mcp\\Tests\\": "tests/"
+        },
+        "classmap": [
+            "vendor/nextcloud/ocp/OCP"
+        ]
+    },
+    "config": {
+        "platform": {
+            "php": "8.2"
+        },
+        "sort-packages": true
+    }
+}

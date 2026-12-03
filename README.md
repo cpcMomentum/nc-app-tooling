@@ -861,6 +861,111 @@ Ausgabe. Ein Startseiten-Status 4xx ist ein Hinweis (nicht jede App hat eine),
 | 1 | Befund — **nicht veröffentlichen** |
 | 2 | Aufruf- oder Umgebungsfehler (Docker, Image, Vorversion nicht ladbar) |
 
+## `nc-mcp-sync`
+
+Der MCP-Kern der Werk-Apps (Claude-Connector über OAuth, nc-app-tooling#58).
+Anmeldung, JSON-RPC und Schutzregeln gibt es so nur einmal. Eine Lücke wird
+einmal geschlossen, eine neue Fassung der MCP-Spezifikation erreicht alle Apps
+zugleich.
+
+```bash
+npx nc-mcp-sync            # lib/Mcp/Core/ der App neu schreiben
+npx nc-mcp-sync --check    # nur vergleichen, Exit 1 bei jeder Abweichung
+```
+
+Die Quelle liegt in `mcp/src/` im Namensraum `NcAppTooling\Mcp\Core`. Das
+Werkzeug liest `<namespace>` aus `appinfo/info.xml`, kopiert jede Datei nach
+`lib/Mcp/Core/` und ersetzt den Namensraum durch `OCA\<namespace>\Mcp\Core`.
+Daneben schreibt es `mcp-kit.json` mit Kit-Version und SHA-256 je Datei. Die
+Kopie wird in der App committet, zur Laufzeit hängt die App von nichts ab.
+
+Kein Composer-Paket: Nextcloud lädt alle Apps in einen PHP-Prozess, dieselbe
+Klasse in zwei Versionen würde kollidieren.
+
+### Was im Kern liegt und was in der App
+
+Im Kern: JSON-RPC (`JsonRpcDispatcher`), Anmeldung (`BearerAuthenticator`,
+`OidcTokenValidator`), Ablauf des Endpunkts (`McpEndpoint`), RFC-9728-Metadaten,
+Schalter `mcp_enabled`, `mcp_allowed_clients`, `mcp_resource_url`
+(`McpSettings`), Budgets, Schema-Prüfung, Audit-Zeile, Setup-Diagnose als
+Kennungen, Blätter-Cursor und strenge Datumsangaben.
+
+In der App:
+
+- eine Klasse für `McpApp`: Name, Server-Anweisungen, Lizenz (WerkPlus-Flag),
+  wer verbinden darf;
+- eine Klasse für `ToolProvider` mit den Werkzeugen. Rechte prüfen die
+  Werkzeuge über dieselben Dienste wie die Oberfläche;
+- zwei dünne Controller, die Routen, der Setup-Check mit eigenen Texten.
+
+In `Application::register()`:
+
+```php
+$context->registerServiceAlias(McpApp::class, MeineAppMcp::class);
+$context->registerServiceAlias(ToolProvider::class, MeineAppTools::class);
+$context->registerServiceAlias(TokenValidator::class, OidcTokenValidator::class);
+```
+
+Der Controller reicht nur durch, trägt aber die Attribute, die der Kern nicht
+erzwingen kann. `#[AnonRateLimit]` ist die einzige Bremse für Anfragen mit
+erfundenen Tokens: Der Fehlerzähler des Kerns zählt je Token, und jedes neue
+Token beginnt bei null.
+
+```php
+#[PublicPage]
+#[NoCSRFRequired]
+#[AnonRateLimit(limit: 600, period: 60)]
+public function handle(): Response {
+    $r = $this->endpoint->handle(
+        $this->request->getHeader('Authorization'),
+        $this->request->getHeader('Origin'),
+        [
+            'protocolVersion' => $this->request->getHeader('MCP-Protocol-Version'),
+            'method' => $this->request->getHeader('Mcp-Method'),
+            'name' => $this->request->getHeader('Mcp-Name'),
+        ],
+    );
+    $response = $r->body === null ? new Response() : new JSONResponse($r->body);
+    $response->setStatus($r->status);
+    foreach ($r->headers as $name => $value) {
+        $response->addHeader($name, $value);
+    }
+    return $response;
+}
+```
+
+Dazu `methodNotAllowed()` für GET und DELETE (gleiche Attribute, `$this->endpoint->methodNotAllowed()`)
+und ein Metadaten-Controller, der `ProtectedResourceMetadata::document()` ausgibt (null heißt 404).
+Vorlage: `contractmanager/lib/Controller/Mcp*.php`.
+
+Regeln: Nur in den Kern, was zwei Apps nutzen. Der Kern kennt keine Fachobjekte,
+`mcp/tests/ArchitectureTest.php` lässt nur Importe aus `OCP`, `Psr\Log` und dem
+Kern zu. Bricht eine Schnittstelle, steigt die Hauptversion.
+
+### Im CI
+
+```yaml
+- run: npx nc-mcp-sync --check
+```
+
+Rot bei Handänderung, fehlender oder überzähliger Datei und bei einer Kopie aus
+einer anderen Kit-Version als der in `package.json` gepinnten. `--check` vergleicht Byte für
+Byte. Wer mit `core.autocrlf` arbeitet, nimmt die Kopie davon aus:
+
+```gitattributes
+lib/Mcp/Core/** -text
+```
+
+### Tests des Kerns
+
+```bash
+cd mcp
+docker run --rm -v "$PWD":/app -w /app composer:2 composer install
+docker run --rm -v "$PWD":/app -w /app php:8.2-cli vendor/bin/phpunit
+```
+
+Sie laufen gegen eine Test-App in `mcp/tests/TestApp/`, ohne Nextcloud.
+
 ## Verbreitung messen (`verbreitung.yml`)
 
 Der Workflow `verbreitung` misst **quartalsweise** (1.1., 1.4., 1.7., 1.10.) die
