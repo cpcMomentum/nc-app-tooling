@@ -1,6 +1,6 @@
 {
     "name": "nc-app-tooling",
-    "version": "1.27.0",
+    "version": "1.28.0",
     "description": "Geteilte Entwicklungswerkzeuge der Nextcloud-App-Flotte (cpcMomentum)",
     "type": "module",
     "bin": {
@@ -18,7 +18,8 @@
         "nc-timezone-check": "bin/timezone-check.mjs",
         "nc-design-check": "bin/design-check.mjs",
         "nc-install-check": "bin/install-check.mjs",
-        "nc-mcp-sync": "bin/mcp-sync.mjs"
+        "nc-mcp-sync": "bin/mcp-sync.mjs",
+        "nc-ai-sync": "bin/ai-sync.mjs"
     },
     "scripts": {
         "test": "node --test tests/*.test.mjs"
@@ -26,6 +27,7 @@
     "files": [
         "bin",
         "mcp/src",
+        "ai/src",
         "docs/design-system.md",
         "hooks"
     ],

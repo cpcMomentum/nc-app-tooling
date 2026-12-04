@@ -1045,6 +1045,175 @@ docker run --rm -v "$PWD":/app -w /app php:8.2-cli vendor/bin/phpunit
 
 Sie laufen gegen eine Test-App in `mcp/tests/TestApp/`, ohne Nextcloud.
 
+## `nc-ai-sync`
+
+Der gemeinsame KI-Kern der Werk-Apps. Er spricht mit Claude,
+mit einem OpenAI-kompatiblen Server oder mit dem Nextcloud-Assistenten. Anfragen,
+Fehlerarten und Schutzregeln gibt es so nur einmal. Eine Lücke wird einmal
+geschlossen, und jede App bekommt sie beim nächsten Sync.
+
+```bash
+npx nc-ai-sync            # lib/Ai/Core/ der App neu schreiben
+npx nc-ai-sync --check    # nur vergleichen, Exit 1 bei jeder Abweichung
+```
+
+Die Quelle liegt in `ai/src/` im Namensraum `NcAppTooling\Ai\Core`. Das Werkzeug
+liest `<namespace>` aus `appinfo/info.xml`, kopiert jede Datei nach `lib/Ai/Core/`
+und ersetzt den Namensraum durch `OCA\<namespace>\Ai\Core`. Daneben schreibt es
+`ai-kit.json` mit Kit-Version, Namensraum und SHA-256 je Datei. Die Kopie wird in
+der App committet, zur Laufzeit hängt die App von nichts ab.
+
+Kein Composer-Paket: Nextcloud lädt alle Apps in einen PHP-Prozess, dieselbe
+Klasse in zwei Versionen würde kollidieren.
+
+### Quellen
+
+Die App gibt über `allowedSources()` vor, welche Quellen erlaubt sind. Welche davon
+gilt, steht in der Einstellung `ai_source`.
+
+- **Eigene Eintragung:** Claude oder ein OpenAI-kompatibler Server
+  (`ClaudeSource`, `OpenAiCompatibleSource`). Eigene Server im LAN, etwa Ollama
+  oder LM Studio, dürfen mit `http` laufen. Weiterleitungen sind dabei aus. Die
+  Antwort kommt sofort.
+- **Nextcloud-Assistent** (`AssistantSource`, Task Processing, mindestens
+  Nextcloud 33). Synchrone Anbieter laufen sofort über `runTask()`. Asynchrone
+  Anbieter reiht der Kern mit `scheduleTask()` ein, dann muss die App nachfragen.
+  Bei einem Dokument ohne Text läuft zuerst die Texterkennung
+  (`core:image2text:ocr`), danach die Analyse (`core:text2text`). Die Texterkennung
+  über den Assistenten braucht Nextcloud 33; davor meldet der Kern sie als nicht verfügbar.
+
+WerkPlus ist nicht im Kern. Freischaltungen, etwa per Flag, entscheidet die App.
+
+### Einbau in eine App
+
+Die App liefert eine Klasse, die `AiApp` implementiert:
+
+```php
+class MeineAppAi implements AiApp {
+	public function appId(): string {
+		return 'meineapp';
+	}
+
+	public function allowedSources(): array {
+		return [AiSettings::SOURCE_OWN, AiSettings::SOURCE_ASSISTANT];
+	}
+}
+```
+
+In `Application::register()` bindet die App nur diese Klasse. Die übrigen Klassen
+holt sich die Dependency Injection selbst:
+
+```php
+$context->registerServiceAlias(AiApp::class, MeineAppAi::class);
+```
+
+Der Dienst der App bekommt `AiClient` per Konstruktor. Eine Anfrage stellt er so:
+
+```php
+$result = $this->ai->submit(
+	new AiRequest(
+		instructions: 'Extrahiere die Vertragsdaten als JSON.',
+		text: $vertragstext,
+	),
+	$userId,
+);
+
+if ($result->isDone()) {
+	return $result->text;
+}
+// Der Assistent arbeitet noch: Aufgaben-ID an die Oberfläche geben.
+return ['taskId' => $result->taskId];
+```
+
+Später fragt die Oberfläche mit `poll()` nach:
+
+```php
+$result = $this->ai->poll($taskId, $userId);
+```
+
+Liefert `poll()` wieder `pending`, ist `taskId` die Kennung für die nächste Abfrage.
+Bei einer Texterkennung ist das die Analyse, die `poll()` selbst eingereiht hat.
+
+Für ein Dokument bleibt `text` leer. Die eigene Eintragung braucht dann
+`documentBase64` (PDF als Base64), der Assistent `documentFileId` (Datei-ID).
+`AiRequest` hat zwei optionale Felder am Ende. `documentPrompt` ist der Text, der mit
+dem Dokument gesendet wird; leer sendet keinen. `jsonOnly` bittet OpenAI-kompatible
+Server um ein JSON-Objekt (`response_format`); Standard ist `false`. Die
+OpenAI-kompatible Quelle sendet immer `max_tokens` 2048 und ignoriert `maxTokens`,
+weil lokale Server größere Werte ablehnen.
+`JsonAnswer::parse()` liest JSON aus der Antwort, auch wenn sie in einem
+Codeblock steht.
+
+Fehler kommen als `AiException`. `$e->reason` ist eine dieser Konstanten. Die App
+bildet sie auf eigene, übersetzte Meldungen ab. Die Nachricht der Exception ist nur
+für das Log gedacht (englisch):
+
+- `NOT_CONFIGURED`: nicht eingerichtet
+- `SOURCE_NOT_ALLOWED`: Quelle für diese App nicht freigegeben
+- `MODEL_UNKNOWN`: unbekanntes Modell
+- `REFUSED`: Anbieter hat die Anfrage abgelehnt
+- `TRUNCATED`: Antwort abgeschnitten
+- `PROVIDER_ERROR`: Fehler beim Anbieter
+- `ASSISTANT_UNAVAILABLE`: Assistent nicht verfügbar
+- `OCR_UNAVAILABLE`: Texterkennung nicht verfügbar
+- `TASK_FAILED`: Aufgabe fehlgeschlagen
+- `TASK_NOT_FOUND`: Aufgabe nicht gefunden (auch bei fremder App oder fremdem Nutzer)
+
+### Einstellungen
+
+`AiSettings` liest, prüft und speichert die Einstellungen in der AppConfig der App.
+Die Schlüssel sind die bisherigen von VertragsWerk. Bestandsinstallationen brauchen
+keine Migration.
+
+| Schlüssel | Bedeutung |
+|---|---|
+| `ai_source` | `own` oder `assistant`, Standard `own` |
+| `ai_provider` | `claude` oder `openai_compatible` |
+| `ai_api_url` | Adresse des Anbieters, leer nimmt den Standard des Anbieters |
+| `ai_api_key` | API-Schlüssel, sensibel gespeichert (verschlüsselt, in Listings verborgen) |
+| `ai_model` | Modell, leer nimmt den Standard des Anbieters |
+
+Die Setter `setSource()`, `setProvider()` und `setApiUrl()` liefern `false` bei
+ungültigen Werten und speichern dann nichts. Eine Adresse muss `http` oder `https`
+sein. `setApiKey()` und `setModel()` prüfen nichts. Die Einstellungsseite baut die
+App selbst.
+
+Für die Einstellungsseite liefert `AiClient::status()` den Stand:
+
+```php
+[
+	'source' => 'own',
+	'configured' => true,
+	'assistant' => ['text' => true, 'ocr' => false],
+]
+```
+
+### Im CI
+
+```yaml
+- run: npx nc-ai-sync --check
+```
+
+Rot bei Handänderung, fehlender oder überzähliger Datei und bei einer Kopie aus
+einer anderen Kit-Version als der in `package.json` gepinnten. `--check` vergleicht
+Byte für Byte. Wer mit `core.autocrlf` arbeitet, nimmt die Kopie davon aus:
+
+```gitattributes
+lib/Ai/Core/** -text
+```
+
+### Tests des Kerns
+
+```bash
+cd ai
+docker run --rm -v "$PWD":/app -w /app composer:2 composer install
+docker run --rm -v "$PWD":/app -w /app php:8.2-cli vendor/bin/phpunit
+docker run --rm -v "$PWD":/app -w /app php:8.4-cli vendor/bin/phpunit
+```
+
+Die CI-Stufe `ai-kit` läuft auf PHP 8.2 und 8.4. Die Tests nutzen Mocks und keine
+laufende Nextcloud.
+
 ## Verbreitung messen (`verbreitung.yml`)
 
 Der Workflow `verbreitung` misst **quartalsweise** (1.1., 1.4., 1.7., 1.10.) die
