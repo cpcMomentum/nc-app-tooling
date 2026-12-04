@@ -3,3 +3,7 @@ node_modules/
 mcp/vendor/
 mcp/.phpunit.cache/
 mcp/.phpunit.result.cache
+ai/vendor/
+ai/.phpunit.cache/
+ai/.phpunit.result.cache
+.claude/settings.local.json*
