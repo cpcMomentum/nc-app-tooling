@@ -262,6 +262,21 @@ class CredentialsTest extends TestCase {
 		$this->assertContains(McpDiagnosis::NO_CLIENTS, $plain);
 	}
 
+	public function testShortRefreshIsReportedForACredentialsAppOnlyWhenOauthIsInUse(): void {
+		$this->config['testapp'] = ['mcp_enabled' => 'yes', 'mcp_resource_url' => self::RESOURCE];
+		$this->config['oidc'] = ['refresh_expire_time' => '900'];
+
+		$this->assertArrayNotHasKey(McpDiagnosis::SHORT_REFRESH, $this->diagnosis($this->app)->problems(), 'ohne oidc');
+		$this->assertArrayNotHasKey(McpDiagnosis::SHORT_REFRESH, $this->diagnosis($this->app, true)->problems(), 'oidc ohne Clients');
+
+		$this->config['testapp']['mcp_allowed_clients'] = 'claude';
+		$this->assertArrayNotHasKey(McpDiagnosis::SHORT_REFRESH, $this->diagnosis($this->app)->problems(), 'Clients ohne oidc');
+		$this->assertSame(['900'], $this->diagnosis($this->app, true)->problems()[McpDiagnosis::SHORT_REFRESH] ?? null, 'OAuth in Gebrauch');
+
+		unset($this->config['testapp']['mcp_allowed_clients']);
+		$this->assertSame(['900'], $this->diagnosis(new TestMcpApp())->problems()[McpDiagnosis::SHORT_REFRESH] ?? null, 'App ohne Schlüssel');
+	}
+
 	public function testReadOnlyCallerSeesOnlyReadOnlyTools(): void {
 		$dispatcher = $this->dispatcher(new EchoTool('reader', true), new EchoTool('writer', false));
 		$readOnly = new AuthenticatedCaller('anna', 'key:k2', 'key', true);
@@ -373,9 +388,9 @@ class CredentialsTest extends TestCase {
 		);
 	}
 
-	private function diagnosis(McpApp $app): McpDiagnosis {
+	private function diagnosis(McpApp $app, bool $oidc = false): McpDiagnosis {
 		$validator = $this->createStub(TokenValidator::class);
-		$validator->method('isAvailable')->willReturn(false);
+		$validator->method('isAvailable')->willReturn($oidc);
 		$config = $this->createStub(IConfig::class);
 		$config->method('getSystemValueString')->willReturn('\OC\Memcache\Redis');
 		$apps = $this->createStub(IAppManager::class);
