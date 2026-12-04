@@ -67,14 +67,18 @@ class McpDiagnosis {
 		if (!$this->apps->isEnabledForAnyone('admin_audit')) {
 			$problems[self::NO_AUDIT_LOG] = [];
 		}
-		try {
-			$refresh = $this->appConfig->getValueString('oidc', 'refresh_expire_time', '900');
-		} catch (\Throwable) {
-			// Fremder Schlüssel mit anderem Typ: lieber überspringen als die Übersicht brechen.
-			$refresh = 'never';
-		}
-		if ($refresh !== 'never' && (int)$refresh < self::MIN_REFRESH_SECONDS) {
-			$problems[self::SHORT_REFRESH] = [$refresh];
+		// Die Verlängerung zählt nur, wenn OAuth genutzt wird; reine Schlüssel-Instanzen brauchen oidc nicht.
+		$oauthInUse = !$keysOnly || ($this->validator->isAvailable() && $this->settings->allowedClients() !== []);
+		if ($oauthInUse) {
+			try {
+				$refresh = $this->appConfig->getValueString('oidc', 'refresh_expire_time', '900');
+			} catch (\Throwable) {
+				// Fremder Schlüssel mit anderem Typ: lieber überspringen als die Übersicht brechen.
+				$refresh = 'never';
+			}
+			if ($refresh !== 'never' && (int)$refresh < self::MIN_REFRESH_SECONDS) {
+				$problems[self::SHORT_REFRESH] = [$refresh];
+			}
 		}
 
 		return $problems;

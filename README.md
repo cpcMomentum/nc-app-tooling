@@ -1012,7 +1012,9 @@ darauf liefert ein Werkzeug-Ergebnis mit Fehler (kein Budgetverbrauch). Der
 schreiben. Mit Schlüsseln reicht für den Schalter `mcp_enabled` und die
 Ressourcen-URL; zugelassene Clients und oidc werden nicht verlangt, und bei Apps
 mit `McpCredentials` meldet die Diagnose fehlendes oidc und fehlende Clients nicht,
-weil Schlüssel ohne sie laufen.
+weil Schlüssel ohne sie laufen. Eine kurze oidc-Verlängerung (`refresh_expire_time`)
+meldet sie dort nur, wenn OAuth genutzt wird, also oidc aktiv ist und Clients
+zugelassen sind.
 
 Apps ohne `McpCredentials` ändern sich nicht: ein schlüsselartiges Token wird
 wie bisher als ungültiges oidc-Token mit 401 abgewiesen; Speicher und Bremse
