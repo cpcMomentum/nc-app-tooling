@@ -46,14 +46,16 @@ class McpDiagnosis {
 			return [];
 		}
 
+		// Schlüssel laufen ohne oidc und ohne zugelassene Clients.
+		$keysOnly = $this->app instanceof McpCredentials;
 		$problems = [];
 		if (!$this->app->licensed()) {
 			$problems[self::NO_LICENSE] = [];
 		}
-		if (!$this->validator->isAvailable()) {
+		if (!$keysOnly && !$this->validator->isAvailable()) {
 			$problems[self::NO_OIDC] = [];
 		}
-		if ($this->settings->allowedClients() === []) {
+		if (!$keysOnly && $this->settings->allowedClients() === []) {
 			$problems[self::NO_CLIENTS] = [];
 		}
 		if ($this->settings->resourceUrl() === '') {
