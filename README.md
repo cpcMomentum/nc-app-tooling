@@ -942,6 +942,85 @@ Regeln: Nur in den Kern, was zwei Apps nutzen. Der Kern kennt keine Fachobjekte,
 `mcp/tests/ArchitectureTest.php` lässt nur Importe aus `OCP`, `Psr\Log` und dem
 Kern zu. Bricht eine Schnittstelle, steigt die Hauptversion.
 
+### App-Schlüssel (optional)
+
+Neben oidc-Tokens kann der Endpunkt App-Schlüssel annehmen (etwa für Clients ohne
+OAuth). Den Kern dafür (Schlüssel, Sperrliste, „zuletzt benutzt“) bringt das Kit
+mit, die App liefert nur Namen und Oberfläche:
+
+1. Die `McpApp`-Klasse implementiert zusätzlich `McpCredentials`: `keyPrefix()`
+   (etwa `pwmcp_`: 2 bis 10 Zeichen, Kleinbuchstaben und ein Unterstrich am Ende;
+   sonst wirft der Speicher eine `\LogicException`), `keyTable()` und
+   `accessTable()` (ohne `oc_`, höchstens 20 Zeichen). Der Kern prüft nur
+   `$app instanceof McpCredentials`, ein weiterer Alias ist nicht nötig. Die
+   Tabellennamen sind kurz, weil der Kern Indexnamen `<Tabelle>_<Suffix>` bildet
+   (längstes Suffix `_prefix`), die höchstens 27 Zeichen lang sein dürfen.
+2. Eine Migration der App ruft `McpKeySchema::ensure($schema, $keyTable, $accessTable)`
+   mit denselben Namen auf, die die `McpApp`-Klasse liefert, und legt beide Tabellen
+   an (gibt zurück, ob sich etwas geändert hat; Namen über 20 Zeichen werfen eine
+   `\LogicException`):
+
+   ```php
+   public function changeSchema(IOutput $output, Closure $schemaClosure, array $options): ?ISchemaWrapper {
+   	$schema = $schemaClosure();
+
+   	return McpKeySchema::ensure($schema, 'pw_mcp_keys', 'pw_mcp_access') ? $schema : null;
+   }
+   ```
+3. Die Controller der App-Oberfläche nutzen `McpKeyStore`: `create()` (liefert das
+   Token genau einmal; wirft `McpKeyException` mit `LIMIT` oder `NAME`), `keysOf()`,
+   `revoke()`, für die Administration `accesses()`, `block()`, `unblock()`,
+   `keyDays()`, `setKeyDays()`. Lizenz und Rolle regelt die App wie bisher über
+   `McpApp::licensed()` und `refusal()`.
+4. Beim Löschen eines Kontos ruft die App `McpKeyStore::deleteForUser()`.
+
+Schlüssel kommen aus `McpKeyStore`: 256 Bit Zufall, gespeichert wird nur der
+SHA-256, geprüft mit `hash_equals` nach Nachschlagen über die ersten Zeichen. Je
+Person gibt es höchstens fünf gültige Schlüssel, die Laufzeit steht in der
+Einstellung `mcp_key_days` der App (Standard 90, 1 bis 365 Tage). Anlegen,
+Widerrufen, Sperren und Entsperren erscheinen im Audit-Log, nur mit Kennungen.
+
+Hinweise für die App:
+
+- Der Konstruktor von `BearerAuthenticator` ist nur für die Dependency Injection
+  gedacht. Apps, deren eigene Tests ihn bauen, ergänzen `McpKeyStore`, `IRequest` und
+  `IThrottler` (für Apps ohne Schlüssel als Stubs mit `expects(never())`).
+- `block()`, `unblock()`, `accesses()` und `setKeyDays()` prüfen keine Berechtigung;
+  die App ruft sie nur hinter ihrer eigenen Admin-Prüfung auf.
+- Abgelaufene Schlüssel stehen in `keysOf()` als `expired`, bis die Person sie
+  widerruft; mit einem abgelaufenen Schlüssel erscheint 401, ohne die Bremse zu füttern.
+- Das Limit von fünf Schlüsseln wird vor dem Einfügen geprüft; zwei gleichzeitige
+  Anlegungen können es überschreiten, das ist harmlos.
+
+Schlüssel überspringen die oidc-Prüfungen (Typ, Client, Audience, Ablauf, Scope,
+`TokenValidator`), nicht aber die Konto-Prüfungen: Konto vorhanden und aktiv, App
+für das Konto freigegeben, `McpApp::refusal()`, danach die Sperrliste. Falsche
+Schlüssel bremst die Brute-Force-Bremse von Nextcloud (`IThrottler`, Aktion
+`<appId>_mcp_key`, je Adresse); ein Fehlzähler je Token im Cache entfällt. Der
+Fehlzähler der oidc-Tokens bleibt unverändert (429 nach zehn Versuchen). Ein
+oauth-Token auf einer solchen App durchläuft weiter alle oidc-Prüfungen.
+
+Der `AuthenticatedCaller` trägt `via` (`oauth` oder `key`), `readOnly` und bei
+Schlüsseln `keyId`; der Schlüssel erscheint als `clientId` `key:<keyId>` in Log und
+Budget. „Zuletzt benutzt“ schreibt der Speicher höchstens alle fünf Minuten je
+Zugriff (`USED_INTERVAL`), nicht bei jedem Aufruf.
+
+Bei `readOnly` blendet `tools/list` alle Werkzeuge ohne `readOnlyHint: true` aus
+(streng `true`, fehlend oder ein String zählt als schreibend), und `tools/call`
+darauf liefert ein Werkzeug-Ergebnis mit Fehler (kein Budgetverbrauch). Der
+`readOnlyHint` gilt wie deklariert: ein Werkzeug mit `readOnlyHint: true` darf nie
+schreiben. Mit Schlüsseln reicht für den Schalter `mcp_enabled` und die
+Ressourcen-URL; zugelassene Clients und oidc werden nicht verlangt, und bei Apps
+mit `McpCredentials` meldet die Diagnose fehlendes oidc und fehlende Clients nicht,
+weil Schlüssel ohne sie laufen.
+
+Apps ohne `McpCredentials` ändern sich nicht: ein schlüsselartiges Token wird
+wie bisher als ungültiges oidc-Token mit 401 abgewiesen; Speicher und Bremse
+werden dabei nicht angefasst.
+
+`McpKeyRepository` (das SQL) hat im Kit keine Tests; es wird in der
+Integrationssuite der ersten App (ProjektWerk) gegen eine echte Datenbank geprüft.
+
 ### Im CI
 
 ```yaml

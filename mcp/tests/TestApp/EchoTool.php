@@ -21,6 +21,8 @@ final class EchoTool implements Tool {
 	public function __construct(
 		private string $name = 'echo',
 		private bool $readOnly = true,
+		/** @var array<string, mixed>|null ersetzt die Annotationen vollständig */
+		private ?array $annotations = null,
 	) {
 	}
 
@@ -47,7 +49,7 @@ final class EchoTool implements Tool {
 	}
 
 	public function annotations(): array {
-		return ['readOnlyHint' => $this->readOnly];
+		return $this->annotations ?? ['readOnlyHint' => $this->readOnly];
 	}
 
 	public function call(AuthenticatedCaller $caller, array $arguments): ToolResult {

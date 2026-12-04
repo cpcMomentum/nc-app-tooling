@@ -11,6 +11,7 @@ namespace NcAppTooling\Mcp\Tests;
 
 use NcAppTooling\Mcp\Core\BearerAuthenticator;
 use NcAppTooling\Mcp\Core\McpAuthException;
+use NcAppTooling\Mcp\Core\McpKeyStore;
 use NcAppTooling\Mcp\Core\McpSettings;
 use NcAppTooling\Mcp\Core\TokenValidator;
 use NcAppTooling\Mcp\Tests\TestApp\TestMcpApp;
@@ -18,9 +19,11 @@ use OCP\App\IAppManager;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\ICache;
 use OCP\ICacheFactory;
+use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\IUserManager;
+use OCP\Security\Bruteforce\IThrottler;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 
@@ -241,7 +244,13 @@ class BearerAuthenticatorTest extends TestCase {
 			}
 		};
 
-		return new BearerAuthenticator($config ?? $this->config, $this->validator, $this->app, $urls, $users, $apps, $time, $factory, $logger);
+		// Eine App ohne McpCredentials fasst weder den Schlüsselspeicher noch die Brute-Force-Bremse an.
+		$keys = $this->createMock(McpKeyStore::class);
+		$keys->expects($this->never())->method($this->anything());
+		$throttler = $this->createMock(IThrottler::class);
+		$throttler->expects($this->never())->method($this->anything());
+
+		return new BearerAuthenticator($config ?? $this->config, $this->validator, $this->app, $urls, $users, $apps, $time, $factory, $logger, $keys, $this->createStub(IRequest::class), $throttler);
 	}
 
 	/**
