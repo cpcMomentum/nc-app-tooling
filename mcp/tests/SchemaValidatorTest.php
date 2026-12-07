@@ -61,6 +61,90 @@ class SchemaValidatorTest extends TestCase {
 		$this->assertSame(['arguments must be of type object.'], (new SchemaValidator())->validate(self::SCHEMA, [1, 2]));
 	}
 
+	private const LIST_SCHEMA = [
+		'type' => 'object',
+		'properties' => [
+			'items' => [
+				'type' => 'array',
+				'minItems' => 1,
+				'maxItems' => 2,
+				'description' => 'x',
+				'items' => [
+					'type' => 'object',
+					'properties' => ['name' => ['type' => 'string', 'minLength' => 1, 'description' => 'x']],
+					'required' => ['name'],
+					'additionalProperties' => false,
+				],
+			],
+		],
+		'required' => ['items'],
+		'additionalProperties' => false,
+	];
+
+	public function testAListOfObjectsPasses(): void {
+		$this->assertSame([], (new SchemaValidator())->validate(self::LIST_SCHEMA, ['items' => [['name' => 'a'], ['name' => 'b']]]));
+	}
+
+	public function testEachListElementIsCheckedWithItsIndex(): void {
+		$errors = (new SchemaValidator())->validate(self::LIST_SCHEMA, ['items' => [['name' => 'a'], ['name' => '', 'x' => 1]]]);
+
+		$this->assertSame([
+			'arguments.items[1].name must be at least 1 characters long.',
+			'arguments.items[1].x is not a known argument.',
+		], $errors);
+	}
+
+	public function testListLengthIsBounded(): void {
+		$validator = new SchemaValidator();
+
+		$this->assertSame(['arguments.items must have at least 1 items.'], $validator->validate(self::LIST_SCHEMA, ['items' => []]));
+		$this->assertSame(['arguments.items must have at most 2 items.'], $validator->validate(self::LIST_SCHEMA, ['items' => [['name' => 'a'], ['name' => 'b'], ['name' => 'c']]]));
+	}
+
+	public function testAnObjectIsNotAList(): void {
+		$this->assertSame(['arguments.items must be of type array.'], (new SchemaValidator())->validate(self::LIST_SCHEMA, ['items' => ['name' => 'a']]));
+	}
+
+	public function testListBoundariesAndBareLists(): void {
+		$validator = new SchemaValidator();
+
+		$this->assertSame([], $validator->validate(self::LIST_SCHEMA, ['items' => [['name' => 'a']]]));
+		$this->assertSame([], $validator->validate(['type' => 'array'], []));
+		$this->assertSame([], $validator->validate(['type' => 'array'], [1, 'a']));
+		$this->assertSame([], $validator->validate(['type' => 'object'], []));
+	}
+
+	public function testNestedListsNameEachLevel(): void {
+		$schema = ['type' => 'object', 'properties' => ['a' => ['type' => 'array', 'items' => ['type' => 'array', 'items' => ['type' => 'integer', 'minimum' => 1]]]]];
+
+		$this->assertSame(['arguments.a[0][1] must be at least 1.'], (new SchemaValidator())->validate($schema, ['a' => [[1, 0]]]));
+	}
+
+	public function testElementsAreNotCheckedWhenTheLengthIsWrong(): void {
+		$this->assertSame(
+			['arguments.items must have at most 2 items.'],
+			(new SchemaValidator())->validate(self::LIST_SCHEMA, ['items' => [['name' => ''], ['name' => ''], ['name' => '']]]),
+		);
+	}
+
+	public function testUnsupportedItemsKeywordThrowsEvenForAnEmptyList(): void {
+		$this->expectException(\LogicException::class);
+
+		(new SchemaValidator())->validate(['type' => 'array', 'items' => ['type' => 'string', 'pattern' => 'x']], []);
+	}
+
+	public function testItemsMustBeOneSchemaObject(): void {
+		$this->expectException(\LogicException::class);
+
+		(new SchemaValidator())->validate(['type' => 'array', 'items' => [['type' => 'string']]], ['a']);
+	}
+
+	public function testItemsKeywordIsCheckedForSupportToo(): void {
+		$this->expectException(\LogicException::class);
+
+		(new SchemaValidator())->validate(['type' => 'array', 'items' => ['type' => 'string', 'pattern' => 'x']], ['a']);
+	}
+
 	public function testUnsupportedKeywordIsAProgrammingError(): void {
 		$this->expectException(\LogicException::class);
 
