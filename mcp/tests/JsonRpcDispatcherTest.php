@@ -151,9 +151,15 @@ class JsonRpcDispatcherTest extends TestCase {
 		$response = $this->dispatcher->dispatch($this->request('tools/list'), $this->legacyHeaders(), $this->caller);
 		$tools = $this->resultOf($response)['tools'];
 
-		$this->assertSame(['echo', 'empty', 'zeta'], array_column($tools, 'name'));
+		$this->assertSame(['echo', 'empty', 'rows', 'zeta'], array_column($tools, 'name'));
 		$this->assertSame(['readOnlyHint' => true, 'title' => 'Echo echo'], $tools[0]['annotations']);
 		$this->assertStringContainsString('"properties":{}', (string)json_encode($response->body), 'Leere properties müssen als Objekt hinaus.');
+	}
+
+	public function testEmptyPropertiesInsideListItemsStayAnObject(): void {
+		$response = $this->dispatcher->dispatch($this->request('tools/list'), $this->legacyHeaders(), $this->caller);
+
+		$this->assertStringContainsString('"items":{"type":"object","properties":{}}', (string)json_encode($response->body));
 	}
 
 	public function testUnknownToolIsAProtocolErrorButBadArgumentsAreAToolError(): void {
@@ -224,13 +230,38 @@ class JsonRpcDispatcherTest extends TestCase {
 				return ToolResult::ok([]);
 			}
 		};
+		$rows = new class implements Tool {
+			public function name(): string {
+				return 'rows';
+			}
+
+			public function title(): string {
+				return 'Rows';
+			}
+
+			public function description(): string {
+				return 'A list of empty objects.';
+			}
+
+			public function inputSchema(): array {
+				return ['type' => 'object', 'properties' => ['rows' => ['type' => 'array', 'items' => ['type' => 'object', 'properties' => []]]], 'additionalProperties' => false];
+			}
+
+			public function annotations(): array {
+				return ['readOnlyHint' => true];
+			}
+
+			public function call(AuthenticatedCaller $caller, array $arguments): ToolResult {
+				return ToolResult::ok([]);
+			}
+		};
 		$limiter = $this->createStub(McpRateLimiter::class);
 		$limiter->method('allowRead')->willReturn($budgetLeft);
 		$appManager = $this->createStub(IAppManager::class);
 		$appManager->method('getAppVersion')->willReturn('1.2.3');
 
 		return new JsonRpcDispatcher(
-			new ToolRegistry(new TestToolProvider(new EchoTool('zeta'), $this->echo, $empty)),
+			new ToolRegistry(new TestToolProvider(new EchoTool('zeta'), $this->echo, $empty, $rows)),
 			new SchemaValidator(),
 			$limiter,
 			$appManager,

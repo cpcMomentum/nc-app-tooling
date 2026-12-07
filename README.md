@@ -890,6 +890,14 @@ Schalter `mcp_enabled`, `mcp_allowed_clients`, `mcp_resource_url`
 (`McpSettings`), Budgets, Schema-Prüfung, Audit-Zeile, Setup-Diagnose als
 Kennungen, Blätter-Cursor und strenge Datumsangaben.
 
+Die Schema-Prüfung (`SchemaValidator`) kennt die Typen `object`, `array`,
+`string`, `integer` und `boolean` mit `properties`, `required`,
+`additionalProperties: false`, `enum`, `minLength`, `maxLength`, `minimum`,
+`maximum` sowie für Listen `items`, `minItems` und `maxItems` (ab 1.29.0).
+Ein unbekanntes Schlüsselwort wirft bei der Prüfung eines Werts; im Schema der
+Listenelemente (`items`) auch bei leerer Liste. Listen sollten immer `maxItems` setzen,
+sonst kommt je fehlerhaftem Element eine Meldung zurück.
+
 In der App:
 
 - eine Klasse für `McpApp`: Name, Server-Anweisungen, Lizenz (WerkPlus-Flag),
