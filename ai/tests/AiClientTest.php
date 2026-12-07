@@ -127,6 +127,35 @@ class AiClientTest extends TestCase {
 		], $this->client->status());
 	}
 
+	public function testStatusAsksNextcloudOnlyOnce(): void {
+		$this->settings->method('source')->willReturn(AiSettings::SOURCE_ASSISTANT);
+		$this->assistant->expects($this->once())->method('status')->willReturn(['text' => true, 'ocr' => true]);
+
+		$this->assertTrue($this->client->status()['configured']);
+	}
+
+	public function testStatusOwnSourceStillReportsAssistant(): void {
+		$this->settings->method('source')->willReturn(AiSettings::SOURCE_OWN);
+		$this->settings->method('isOwnConfigured')->willReturn(false);
+		$this->assistant->expects($this->once())->method('status')->willReturn(['text' => true, 'ocr' => false]);
+
+		$this->assertSame([
+			'source' => AiSettings::SOURCE_OWN,
+			'configured' => false,
+			'assistant' => ['text' => true, 'ocr' => false],
+		], $this->client->status());
+	}
+
+	public function testStatusAssistantNotAllowedIsNotConfigured(): void {
+		$app = $this->createMock(AiApp::class);
+		$app->method('allowedSources')->willReturn([AiSettings::SOURCE_OWN]);
+		$this->settings->method('source')->willReturn(AiSettings::SOURCE_ASSISTANT);
+		$this->assistant->method('status')->willReturn(['text' => true, 'ocr' => true]);
+		$client = new AiClient($app, $this->settings, $this->claude, $this->openai, $this->assistant);
+
+		$this->assertFalse($client->status()['configured']);
+	}
+
 	private function assertReason(string $reason, callable $call): void {
 		try {
 			$call();
