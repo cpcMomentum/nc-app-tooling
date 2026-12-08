@@ -1148,9 +1148,11 @@ Für ein Dokument bleibt `text` leer. Die eigene Eintragung braucht dann
 `documentBase64` (PDF als Base64), der Assistent `documentFileId` (Datei-ID).
 `AiRequest` hat zwei optionale Felder am Ende. `documentPrompt` ist der Text, der mit
 dem Dokument gesendet wird; leer sendet keinen. `jsonOnly` bittet OpenAI-kompatible
-Server um ein JSON-Objekt (`response_format`); Standard ist `false`. Die
-OpenAI-kompatible Quelle sendet immer `max_tokens` 2048 und ignoriert `maxTokens`,
-weil lokale Server größere Werte ablehnen.
+Server um ein JSON-Objekt (`response_format`); Standard ist `false`. Bei
+`api.openai.com` und regionalen Endpunkten wie `eu.api.openai.com` sendet die OpenAI-kompatible Quelle `max_completion_tokens` mit
+`maxTokens`, weil die Reasoning-Modelle `max_tokens` ablehnen und ihre Denk-Tokens
+mitzählen. An alle anderen Server geht fest `max_tokens` 2048, weil lokale Server
+größere Werte ablehnen. Ohne eingetragenes Modell nimmt sie `gpt-6-luna`.
 `JsonAnswer::parse()` liest JSON aus der Antwort, auch wenn sie in einem
 Codeblock steht.
 

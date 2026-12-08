@@ -26,7 +26,7 @@ class OpenAiCompatibleSourceTest extends SourceTestCase {
 	}
 
 	public function testReturnsTheContentAsDoneResult(): void {
-		$this->configure('openai_compatible', 'sk-test', '', 'gpt-4o');
+		$this->configure('openai_compatible', 'sk-test', '', 'gpt-6-luna');
 		$this->respond(self::ok('{"name":"Mobilfunk"}'));
 
 		$result = $this->run_();
@@ -37,14 +37,64 @@ class OpenAiCompatibleSourceTest extends SourceTestCase {
 	}
 
 	public function testBuildsTheRequestFromTheAiRequest(): void {
-		$this->configure('openai_compatible', 'sk-test', '', 'gpt-4o');
+		$this->configure('openai_compatible', 'sk-test', '', 'gpt-6-luna');
+		$this->respond(self::ok());
+
+		$this->run_(new AiRequest('SYSTEM', 'Nutzertext', maxTokens: 16000));
+
+		$this->assertSame([
+			'model' => 'gpt-6-luna',
+			'max_completion_tokens' => 16000,
+			'messages' => [
+				['role' => 'system', 'content' => 'SYSTEM'],
+				['role' => 'user', 'content' => 'Nutzertext'],
+			],
+		], $this->sentBody());
+	}
+
+	public function testOpenAiHostIsDetectedCaseInsensitively(): void {
+		$this->configure('openai_compatible', 'sk-test', 'https://API.OpenAI.com/v1/');
+		$this->respond(self::ok());
+
+		$this->run_(new AiRequest('SYSTEM', 'Text', maxTokens: 9000));
+
+		$this->assertSame(9000, $this->sentBody()['max_completion_tokens']);
+		$this->assertArrayNotHasKey('max_tokens', $this->sentBody());
+	}
+
+	/** @return array<string, array{string, string}> */
+	public static function hosts(): array {
+		return [
+			'EU-Endpunkt' => ['https://eu.api.openai.com/v1', 'max_completion_tokens'],
+			'mit Port' => ['https://api.openai.com:443/v1', 'max_completion_tokens'],
+			'mit Punkt am Ende' => ['https://api.openai.com./v1', 'max_completion_tokens'],
+			'fremde Domain mit gleichem Anfang' => ['https://api.openai.com.evil.example/v1', 'max_tokens'],
+			'Proxy mit Host im Pfad' => ['https://proxy.example/api.openai.com/v1', 'max_tokens'],
+			'Host als Nutzername' => ['https://api.openai.com@evil.example/v1', 'max_tokens'],
+		];
+	}
+
+	#[\PHPUnit\Framework\Attributes\DataProvider('hosts')]
+	public function testTokenFieldDependsOnTheHost(string $url, string $expected): void {
+		$this->configure('openai_compatible', 'sk-test', $url);
+		$this->respond(self::ok());
+
+		$this->run_();
+
+		$this->assertArrayHasKey($expected, $this->sentBody());
+		$other = $expected === 'max_tokens' ? 'max_completion_tokens' : 'max_tokens';
+		$this->assertArrayNotHasKey($other, $this->sentBody());
+	}
+
+	public function testLocalServerKeepsFixedMaxTokens(): void {
+		$this->configure('openai_compatible', '', self::LAN_URL, 'llama3');
 		$this->respond(self::ok());
 
 		// maxTokens der Anfrage gilt hier nicht: lokale Server lehnen große Werte ab.
 		$this->run_(new AiRequest('SYSTEM', 'Nutzertext', maxTokens: 16000));
 
 		$this->assertSame([
-			'model' => 'gpt-4o',
+			'model' => 'llama3',
 			'max_tokens' => 2048,
 			'messages' => [
 				['role' => 'system', 'content' => 'SYSTEM'],
@@ -108,7 +158,7 @@ class OpenAiCompatibleSourceTest extends SourceTestCase {
 
 		$this->run_();
 
-		$this->assertSame(2048, $this->sentBody()['max_tokens']);
+		$this->assertArrayNotHasKey('max_tokens', $this->sentBody());
 		$this->assertFalse($this->sent['http_errors'] ?? true, 'Fehlerantworten müssen auswertbar ankommen');
 		$this->assertSame(120, $this->sent['timeout']);
 		$this->assertArrayNotHasKey('nextcloud', $this->sent);
