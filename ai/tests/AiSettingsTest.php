@@ -40,7 +40,7 @@ class AiSettingsTest extends TestCase {
 
 	public function testDefaultsMatchVertragsWerk(): void {
 		$this->assertSame(['claude' => 'https://api.anthropic.com', 'openai_compatible' => 'https://api.openai.com/v1'], AiSettings::DEFAULT_URLS);
-		$this->assertSame(['claude' => 'claude-sonnet-5-5', 'openai_compatible' => 'gpt-4o'], AiSettings::DEFAULT_MODELS);
+		$this->assertSame(['claude' => 'claude-sonnet-5-5', 'openai_compatible' => 'gpt-6-luna'], AiSettings::DEFAULT_MODELS);
 	}
 
 	// --- Quelle ---
@@ -209,7 +209,7 @@ class AiSettingsTest extends TestCase {
 
 	public function testModelFallsBackToProviderDefault(): void {
 		$this->assertSame('claude-sonnet-5-5', $this->stub('claude', '', '')->model());
-		$this->assertSame('gpt-4o', $this->stub('openai_compatible', '', '')->model());
+		$this->assertSame('gpt-6-luna', $this->stub('openai_compatible', '', '')->model());
 		$this->assertSame('', $this->stub('', '', '')->model());
 	}
 
