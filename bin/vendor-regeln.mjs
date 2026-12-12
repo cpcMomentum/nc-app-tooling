@@ -3,6 +3,7 @@ import { createHash, randomBytes } from 'node:crypto'
 import { chmodSync, existsSync, lstatSync, mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { join, normalize, relative, sep } from 'node:path'
 
+export const COMPOSER_IMAGE = 'composer:2.11.3@sha256:7300b1d7254fa3d1db0d6b30f006f7898fc768f28db6720607cb66e59566032f'
 export const STRAUSS_VERSION = '0.32.0'
 export const STRAUSS_SHA256 = '9315eda6276c0dc1bf4f485109762346e240c52ca874fde600876d132a061a93'
 export const STRAUSS_URL = (version) =>
@@ -198,11 +199,11 @@ export async function holeStrauss({ cacheDir, version = STRAUSS_VERSION, sha256:
 	return ziel
 }
 
-export function dockerArgs({ image, appDir, cacheDir, schritte, netz, benutzer = null, gitSchreibschutz = false }) {
+export function dockerArgs({ image, appDir, cacheDir = null, schritte, netz, benutzer = null, gitSchreibschutz = false }) {
 	return ['run', '--rm', ...(benutzer ? ['--user', benutzer] : []),
 		'--cap-drop=ALL', '--security-opt', 'no-new-privileges', ...(netz ? [] : ['--network', 'none']),
 		'--mount', `type=bind,src=${appDir},dst=/app`,
 		...(gitSchreibschutz ? ['--mount', `type=bind,src=${join(appDir, '.git')},dst=/app/.git,readonly`] : []),
-		'--mount', `type=bind,src=${cacheDir},dst=/strauss,readonly`,
+		...(cacheDir ? ['--mount', `type=bind,src=${cacheDir},dst=/strauss,readonly`] : []),
 		'-w', '/app', '-e', 'COMPOSER_HOME=/tmp/composer', image, 'sh', '-c', schritte.join(' && ')]
 }

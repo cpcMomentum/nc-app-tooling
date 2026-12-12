@@ -21,7 +21,7 @@
  * lockern will, soll erst lesen, was dann wieder passieren kann.
  */
 
-import { execFileSync } from 'node:child_process'
+import { execFileSync, spawnSync } from 'node:child_process'
 import { readFileSync, existsSync, mkdtempSync, statSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
@@ -242,10 +242,13 @@ try {
 	if (existsSync('composer.json') && brauchtVendor(readFileSync('composer.json', 'utf8'))) {
 		const vendorDir = join(wurzel, 'vendor')
 		if (existsSync(vendorDir)) {
-			const lock = existsSync('composer.lock') ? readFileSync('composer.lock', 'utf8') : null
+			// nc-pack builds from HEAD's lock, so compare against the same one; outside git the working tree's.
+			const ausHead = spawnSync('git', ['show', 'HEAD:./composer.lock'], { encoding: 'utf8', maxBuffer: 64 * 1024 * 1024 })
+			const quelle = ausHead.status === 0 ? 'HEAD' : 'Arbeitsbaum'
+			const lock = ausHead.status === 0 ? ausHead.stdout : existsSync('composer.lock') ? readFileSync('composer.lock', 'utf8') : null
 			const v = pruefeVendor(vendorDir, lock)
 			const n = v.pakete.length
-			if (v.fehler.length) fail(17, 'vendor nur Runtime', 'vendor/ passt nicht zu composer.lock (aus dem Arbeitsbaum):', v.fehler)
+			if (v.fehler.length) fail(17, 'vendor nur Runtime', `vendor/ passt nicht zu composer.lock (aus ${quelle}):`, v.fehler)
 			else ok(17, `vendor nur Runtime (${v.scoped ? 'gescopt, ' : ''}${n} Paket${n === 1 ? '' : 'e'} in Lock-Version)`)
 		}
 	}

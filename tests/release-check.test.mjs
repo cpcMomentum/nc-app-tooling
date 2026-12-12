@@ -1,4 +1,4 @@
-// nc-release-check Check 17 checks the shipped vendor/ against the working tree's composer.lock.
+// nc-release-check Check 17 checks the shipped vendor/ against HEAD's composer.lock (outside git: the working tree's).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { execFileSync } from 'node:child_process'
@@ -6,7 +6,7 @@ import { mkdtempSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-import { lauf, schreibe } from './helfer.mjs'
+import { git, lauf, schreibe } from './helfer.mjs'
 
 const angelegt = []
 process.on('exit', () => angelegt.forEach((p) => rmSync(p, { recursive: true, force: true })))
@@ -92,4 +92,14 @@ test('signierter Tarball: Signatur gegen Inhalt und gestrippte Dateien', () => {
 	assert.match(ausgabe, /Check 10/)
 	assert.match(ausgabe, /lib\/fehlt\.php/)
 	assert.match(ausgabe, /Check 13/)
+})
+
+test('Check 17: in einem Git-Repo zaehlt der Lock aus HEAD, nicht der Arbeitsbaum', () => {
+	const { app, tarball } = tarballMitVendor([['acme/pdf', '7.0.31']])
+	git(app, 'init', '-q')
+	git(app, 'add', 'composer.json', 'composer.lock', 'appinfo')
+	git(app, '-c', 'user.name=t', '-c', 'user.email=t@t', 'commit', '-q', '--no-verify', '-m', 'lock')
+	schreibe(app, 'composer.lock', JSON.stringify({ packages: [{ name: 'acme/pdf', version: '9.9.9' }], 'packages-dev': [] }))
+	const { ausgabe } = lauf('release-check.mjs', app, [tarball])
+	assert.match(ausgabe, /✓.*Check 17/)
 })

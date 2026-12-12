@@ -79,9 +79,9 @@ export function commit(wurzel, nachricht) {
  * Fuehrt ein Werkzeug in der App aus. Ein Exit-Code ungleich 0 ist hier der
  * Normalfall, nicht die Ausnahme — deshalb spawnSync statt execFileSync.
  */
-export function lauf(werkzeug, wurzel, args = []) {
+export function lauf(werkzeug, wurzel, args = [], env = {}) {
 	const r = spawnSync('node', [join(BIN, werkzeug), ...args], {
-		cwd: wurzel, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1' },
+		cwd: wurzel, encoding: 'utf8', env: { ...process.env, NO_COLOR: '1', ...env },
 	})
 	return { code: r.status, ausgabe: `${r.stdout ?? ''}${r.stderr ?? ''}` }
 }
