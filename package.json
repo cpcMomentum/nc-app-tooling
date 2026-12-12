@@ -1,6 +1,6 @@
 {
     "name": "nc-app-tooling",
-    "version": "1.29.2",
+    "version": "1.30.0",
     "description": "Geteilte Entwicklungswerkzeuge der Nextcloud-App-Flotte (cpcMomentum)",
     "type": "module",
     "bin": {
@@ -8,6 +8,7 @@
         "nc-pre-commit": "bin/pre-commit.mjs",
         "nc-release-check": "bin/release-check.mjs",
         "nc-pack": "bin/pack.mjs",
+        "nc-vendor-build": "bin/vendor-build.mjs",
         "nc-bundle-fresh": "bin/bundle-fresh.mjs",
         "nc-schema-check": "bin/schema-check.mjs",
         "nc-notification-check": "bin/notification-check.mjs",

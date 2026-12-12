@@ -36,6 +36,7 @@ import { join, relative, sep } from 'node:path'
 import { tmpdir } from 'node:os'
 
 import { APPINFO_ERLAUBT, BUILD_OVERLAY, WHITELIST, appId, brauchtVendor, istNcStrip } from './release-regeln.mjs'
+import { pruefeVendor } from './vendor-regeln.mjs'
 
 const red = (s) => `\x1b[31m${s}\x1b[0m`
 const green = (s) => `\x1b[32m${s}\x1b[0m`
@@ -121,14 +122,27 @@ const appinfoFremd = existsSync(join(bau, 'appinfo'))
 	: []
 if (appinfoFremd.length) befunde.push(['nur info.xml, routes.php, signature.json gehoeren nach appinfo/', appinfoFremd])
 
+const RAT_WHITELIST = 'in die App-.gitattributes (export-ignore) oder in istNcStrip (release-regeln.mjs).'
+const whitelistVerletzt = befunde.length > 0
+if (liefertVendor && existsSync(join(bau, 'vendor'))) {
+	const lock = existsSync('composer.lock') ? readFileSync('composer.lock', 'utf8') : null
+	const vendor = pruefeVendor(join(bau, 'vendor'), lock)
+	if (vendor.fehler.length) {
+		befunde.push(['vendor/ enthaelt mehr oder anderes als die Runtime aus composer.lock', vendor.fehler,
+			vendor.scoped ? 'vendor mit nc-vendor-build neu bauen.' : 'composer install --no-dev, danach erneut packen.'])
+	}
+}
+
 if (befunde.length) {
 	console.log('')
-	console.log(red('✗ Release-Baum verletzt die Whitelist — nicht signieren.') + '\n')
-	for (const [text, treffer] of befunde) {
+	console.log(red(whitelistVerletzt
+		? '✗ Release-Baum verletzt die Whitelist — nicht signieren.'
+		: '✗ vendor/ im Release-Baum ist nicht sauber — nicht signieren.') + '\n')
+	for (const [text, treffer, rat = RAT_WHITELIST] of befunde) {
 		console.log(`  ${text}:`)
 		treffer.slice(0, 12).forEach((t) => console.log(dim(`    • ${t}`)))
 		if (treffer.length > 12) console.log(dim(`    … und ${treffer.length - 12} weitere`))
-		console.log(dim('    → in die App-.gitattributes (export-ignore) oder in istNcStrip (release-regeln.mjs).'))
+		console.log(dim(`    → ${rat}`))
 	}
 	// Der halbfertige Baum ist wertlos — nicht liegen lassen, wenn wir ihn selbst
 	// angelegt haben.
