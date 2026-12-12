@@ -119,3 +119,46 @@ test('ohne composer-Runtime landet kein vendor/ im Baum', () => {
 	assert.equal(code, 0, ausgabe)
 	assert.ok(!existsSync(join(baum, 'vendor')), 'Dev-vendor haette nicht ausgeliefert werden duerfen')
 })
+
+const LOCK = JSON.stringify({
+	packages: [{ name: 'acme/pdf', version: '7.0.31' }],
+	'packages-dev': [{ name: 'phpunit/phpunit', version: '10.5.0' }],
+})
+
+function mitGescoptemVendor(app, pakete = [['acme/pdf', '7.0.31']]) {
+	schreibe(app, '.gitattributes',
+		['/src', 'package.json', 'package-lock.json', 'bauen.mjs', '.gitattributes', 'composer.json', 'composer.lock']
+			.map((p) => `${p} export-ignore`).join('\n') + '\n')
+	schreibe(app, 'composer.json', JSON.stringify({ require: { php: '^8.2', 'acme/pdf': '7.0.31' } }))
+	schreibe(app, 'composer.lock', LOCK)
+	commit(app, 'composer-Runtime')
+	schreibe(app, 'vendor/autoload.php', '<?php\n')
+	schreibe(app, 'vendor/composer/installed.json', '{"packages":[]}')
+	schreibe(app, 'vendor/prefixed/autoload.php', '<?php\n')
+	schreibe(app, 'vendor/prefixed/composer/installed.json',
+		JSON.stringify({ packages: pakete.map(([name, version]) => ({ name, version })) }))
+	for (const [name] of pakete) schreibe(app, `vendor/prefixed/${name}/src/A.php`, '<?php\n')
+	return app
+}
+
+test('gescoptes vendor/prefixed mit Runtime aus dem Lock wird ausgeliefert', () => {
+	const app = mitGescoptemVendor(wegwerfApp())
+	const { code, baum, ausgabe } = pack(app)
+	assert.equal(code, 0, ausgabe)
+	assert.ok(existsSync(join(baum, 'vendor/prefixed/acme/pdf/src/A.php')), 'gescopte Runtime fehlt im Baum')
+})
+
+test('ungescopter Rest neben vendor/prefixed bricht VOR dem Signieren ab', () => {
+	const app = mitGescoptemVendor(wegwerfApp())
+	schreibe(app, 'vendor/acme/pdf/tcpdf.php', '<?php\n')
+	const { code, ausgabe } = pack(app)
+	assert.equal(code, 2, ausgabe)
+	assert.match(ausgabe, /vendor\/acme liegt ungescopt/)
+})
+
+test('Dev-Paket im ausgelieferten vendor/ bricht VOR dem Signieren ab', () => {
+	const app = mitGescoptemVendor(wegwerfApp(), [['acme/pdf', '7.0.31'], ['phpunit/phpunit', '10.5.0']])
+	const { code, ausgabe } = pack(app)
+	assert.equal(code, 2, ausgabe)
+	assert.match(ausgabe, /phpunit\/phpunit ist ein Dev-Paket/)
+})

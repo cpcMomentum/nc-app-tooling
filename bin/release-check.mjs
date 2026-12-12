@@ -26,7 +26,8 @@ import { readFileSync, existsSync, mkdtempSync, statSync, rmSync } from 'node:fs
 import { join } from 'node:path'
 import { tmpdir } from 'node:os'
 
-import { APPINFO_ERLAUBT, WHITELIST } from './release-regeln.mjs'
+import { APPINFO_ERLAUBT, WHITELIST, brauchtVendor } from './release-regeln.mjs'
+import { pruefeVendor } from './vendor-regeln.mjs'
 import { pruefeSchema, versionsBefund } from './whatsnew-regeln.mjs'
 
 const red = (s) => `\x1b[31m${s}\x1b[0m`
@@ -234,6 +235,18 @@ try {
 					}
 				}
 			}
+		}
+	}
+
+	// --- 17: vendor/ nur Runtime aus composer.lock, gescopt oder nicht ------
+	if (existsSync('composer.json') && brauchtVendor(readFileSync('composer.json', 'utf8'))) {
+		const vendorDir = join(wurzel, 'vendor')
+		if (existsSync(vendorDir)) {
+			const lock = existsSync('composer.lock') ? readFileSync('composer.lock', 'utf8') : null
+			const v = pruefeVendor(vendorDir, lock)
+			const n = v.pakete.length
+			if (v.fehler.length) fail(17, 'vendor nur Runtime', 'vendor/ passt nicht zu composer.lock (aus dem Arbeitsbaum):', v.fehler)
+			else ok(17, `vendor nur Runtime (${v.scoped ? 'gescopt, ' : ''}${n} Paket${n === 1 ? '' : 'e'} in Lock-Version)`)
 		}
 	}
 } finally {

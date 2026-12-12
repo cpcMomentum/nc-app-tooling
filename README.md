@@ -186,7 +186,7 @@ npx nc-bundle-fresh          # im Wurzelverzeichnis der App
 
 Der Release baut in Schritt 3.1, **packt** aber in Schritt 5.1 einfach, was im
 Arbeitsbaum liegt. Dazwischen prüfte bis 08/2026 nichts, ob dieses Bundle zum
-Quellstand passt — keiner der 15 Tarball-Checks vergleicht Bundle gegen `src/`.
+Quellstand passt — keiner der Tarball-Checks vergleicht Bundle gegen `src/`.
 Ein veraltetes, aber vorhandenes Bundle bestand damit jede Prüfung (#2).
 
 Verglichen wird genau das Paar, das beim Nutzer landet:
@@ -224,7 +224,7 @@ npx nc-schema-check          # im Wurzelverzeichnis der App
 ```
 
 Anlass ist worktime v0.16.0: die Migration legte eine `Types::BOOLEAN`-Spalte
-mit `'notnull' => true` an. Alle 15 Tarball-Checks und der Upgrade-Test waren
+mit `'notnull' => true` an. Alle Tarball-Checks und der Upgrade-Test waren
 grün, beim Nutzer brach das App-Update ab.
 
 ```
@@ -1225,6 +1225,56 @@ docker run --rm -v "$PWD":/app -w /app php:8.4-cli vendor/bin/phpunit
 
 Die CI-Stufe `ai-kit` läuft auf PHP 8.2 und 8.4. Die Tests nutzen Mocks und keine
 laufende Nextcloud.
+
+## `nc-vendor-build`
+
+Baut `vendor/` für Apps, die ihre PHP-Bibliotheken mit
+[Strauss](https://github.com/BrianHenryIE/strauss) in einen eigenen Namensraum
+legen (`vendor/prefixed`). Ohne das rennen zwei Apps mit derselben Bibliothek in
+verschiedenen Versionen im Autoloader gegeneinander: Nextcloud lädt die Klasse
+aus der App, die zuerst startet (worktime#982, tcpdf).
+
+```bash
+npx nc-vendor-build   # im Wurzelverzeichnis der App, braucht Docker
+```
+
+Was es tut:
+
+1. Strauss in fester Version holen und gegen die Prüfsumme prüfen. Der Download
+   liegt danach in `~/.cache/nc-app-tooling/`.
+2. Im gepinnten Composer-Container: `vendor/` löschen, `composer install
+   --no-dev`, Strauss, das optionale App-Skript, `autoload_aliases.php` entfernen.
+3. Prüfen: neben `vendor/prefixed` nur `autoload.php` und `composer/`, nur
+   Runtime-Pakete in der Version aus `composer.lock`, jeder Namensraum und jede
+   globale Klasse unter `vendor/prefixed` mit dem Prefix der App.
+
+Konfiguration in der `composer.json` der App:
+
+```jsonc
+"extra": {
+    "strauss": {
+        "target_directory": "vendor/prefixed",
+        "namespace_prefix": "OCA\\WorkTime\\Vendor\\",
+        "classmap_prefix": "OCA_WorkTime_Vendor_",
+        "constant_prefix": "WORKTIME_VENDOR_",
+        "delete_vendor_packages": true
+    },
+    // optional: Nacharbeit, die nur eine Bibliothek betrifft
+    "nc-vendor-build": { "post-build": "bin/prefix-fixups.php" }
+}
+```
+
+Ein schlichtes `composer install` im Arbeitsbaum legt die ungescopten Pakete
+wieder neben `vendor/prefixed`. `nc-pack` und `nc-release-check` (Check 17)
+lassen ein solches Release scheitern.
+
+### Vendor-Prüfung im Release
+
+Dieselben Regeln (`bin/vendor-regeln.mjs`) prüfen jede App, die `vendor/`
+ausliefert, ob gescopt oder nicht: keine Dev-Pakete, nichts außerhalb von
+`composer.lock`, jede Runtime-Version wie im Lock. `nc-pack` bricht vor dem
+Signieren ab, `nc-release-check` prüft den fertigen Tarball (Check 17). Bis
+12/2026 stand diese Prüfung als Python-Block im Release-Skill (Schritt 4.6).
 
 ## Verbreitung messen (`verbreitung.yml`)
 
