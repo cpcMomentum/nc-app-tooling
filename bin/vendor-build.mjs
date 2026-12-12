@@ -6,9 +6,7 @@ import { basename, isAbsolute, join } from 'node:path'
 import { homedir } from 'node:os'
 import { fileURLToPath } from 'node:url'
 
-import { STRAUSS_SHA256, STRAUSS_VERSION, dockerArgs, holeStrauss, leseStraussConfig, pruefeBau } from './vendor-regeln.mjs'
-
-const IMAGE = 'composer:2.11.3@sha256:7300b1d7254fa3d1db0d6b30f006f7898fc768f28db6720607cb66e59566032f'
+import { COMPOSER_IMAGE as IMAGE, STRAUSS_SHA256, STRAUSS_VERSION, dockerArgs, holeStrauss, leseStraussConfig, pruefeBau } from './vendor-regeln.mjs'
 
 const red = (s) => `\x1b[31m${s}\x1b[0m`
 const green = (s) => `\x1b[32m${s}\x1b[0m`

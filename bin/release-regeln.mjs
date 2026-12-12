@@ -32,9 +32,8 @@ export const WHITELIST = new Set([
 export const APPINFO_ERLAUBT = new Set(['info.xml', 'routes.php', 'signature.json'])
 
 // Build-Ausgabe: diese Ordner kommen aus dem Arbeitsbaum, nicht aus HEAD — sie
-// entstehen erst beim Bauen. Alles andere kommt aus `git archive HEAD`.
-// (vendor nur, wenn die App eine Runtime ausliefert, s. brauchtVendor.)
-export const BUILD_OVERLAY = ['js', 'css', 'vendor']
+// entstehen erst beim Bauen. vendor/ nie: nc-pack holt es aus HEAD oder baut es aus dem Lock.
+export const BUILD_OVERLAY = ['js', 'css']
 
 /**
  * NC-/Store-vorgeschriebene Strips. `rel` ist ein Pfad relativ zur App-Wurzel

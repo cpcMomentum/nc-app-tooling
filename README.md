@@ -1268,13 +1268,47 @@ Ein schlichtes `composer install` im Arbeitsbaum legt die ungescopten Pakete
 wieder neben `vendor/prefixed`. `nc-pack` und `nc-release-check` (Check 17)
 lassen ein solches Release scheitern.
 
-### Vendor-Prüfung im Release
+### vendor/ im Release
 
-Dieselben Regeln (`bin/vendor-regeln.mjs`) prüfen jede App, die `vendor/`
-ausliefert, ob gescopt oder nicht: keine Dev-Pakete, nichts außerhalb von
-`composer.lock`, jede Runtime-Version wie im Lock. `nc-pack` bricht vor dem
-Signieren ab, `nc-release-check` prüft den fertigen Tarball (Check 17). Bis
-12/2026 stand diese Prüfung als Python-Block im Release-Skill (Schritt 4.6).
+`nc-pack` holt `vendor/` nie aus dem Arbeitsbaum. Der ist per Nextcloud zwischen
+Rechnern synchronisiert und veraltet, sobald sich `composer.lock` bewegt
+(Dependabot, Abhängigkeits-PRs). Für jede App mit composer-Runtime braucht
+`nc-pack` deshalb Docker und Netz.
+
+- **`vendor/` im Git** (worktime, contractmanager): ausgeliefert wird der Stand
+  aus `HEAD`, so wie er per PR geprüft wurde.
+- **`vendor/` nicht im Git** (rechnungswerk): `nc-pack` baut es aus
+  `HEAD:composer.json` und `HEAD:composer.lock` in einem Wegwerf-Ordner, mit
+  `composer install --no-dev --optimize-autoloader` im gepinnten
+  Composer-Container (dieselbe Härtung wie `nc-vendor-build`). Gescopte Apps
+  (Strauss) müssen `vendor/` im Git führen. `vendor/bin` (Composers
+  Programm-Verweise) wird nicht ausgeliefert, jeder andere Symlink im gebauten
+  `vendor/` bricht das Packen ab.
+- **Sicherheitshinweise:** Vorher läuft `composer audit --locked --no-dev`
+  gegen den Lock aus `HEAD`, in beiden Fällen. Ein Paket mit bekannter Lücke
+  bricht das Packen ab; `composer install` allein blockiert das nicht. Einzige
+  erlaubte Ausnahme ist `config.policy.advisories.ignore-id` mit einer
+  Begründung je Hinweis-ID (`{"PKSA-…": "Grund"}`); `nc-pack` gibt jede
+  Ausnahme aus. Das Audit läuft gegen eine eigene, frisch erzeugte
+  `composer.json` mit nur diesen Ausnahmen und ohne Skripte und Plugins:
+  `config.audit.*`, `repositories`, `scripts` und alles Übrige aus der
+  `composer.json` der App gelten für diese Prüfung nicht.
+
+Danach prüfen dieselben Regeln (`bin/vendor-regeln.mjs`) das ausgelieferte
+`vendor/`: keine Dev-Pakete, nichts außerhalb von `composer.lock`, jede
+Runtime-Version wie im Lock. `nc-pack` bricht vor dem Signieren ab,
+`nc-release-check` prüft den fertigen Tarball (Check 17, gegen den Lock aus
+`HEAD`).
+
+Apps, die `vendor/` im Git führen, prüfen es zusätzlich in der CI mit
+`npx nc-vendor-check`: rot, sobald `vendor/` nicht zu `composer.lock` passt
+(Dev-Pakete, fremde Pakete, abweichende Versionen, bei gescopten Apps auch die
+Prefixe). So kann ein veraltetes `vendor/` gar nicht erst gemergt werden. Ohne
+`vendor/` im Repo ist der Check grün, dann baut `nc-pack` es beim Release.
+
+Test-Haken: `NC_TOOLING_DOCKER` ersetzt das `docker`-Programm (die Tests nutzen
+damit `tests/fixtures/fake-docker.mjs`). `nc-pack` meldet es rot, wenn er gesetzt
+ist; für echte Releases nie setzen.
 
 ## Verbreitung messen (`verbreitung.yml`)
 
