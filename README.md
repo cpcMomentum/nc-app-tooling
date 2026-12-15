@@ -887,7 +887,8 @@ Klasse in zwei Versionen würde kollidieren.
 Im Kern: JSON-RPC (`JsonRpcDispatcher`), Anmeldung (`BearerAuthenticator`,
 `OidcTokenValidator`), Ablauf des Endpunkts (`McpEndpoint`), RFC-9728-Metadaten,
 Schalter `mcp_enabled`, `mcp_allowed_clients`, `mcp_resource_url`
-(`McpSettings`), Budgets, Schema-Prüfung, Audit-Zeile, Setup-Diagnose als
+(`McpSettings`), Budgets, Größengrenze der Anfrage (`RequestBody`, je App über
+`McpRequestLimit`), Schema-Prüfung, Audit-Zeile, Setup-Diagnose als
 Kennungen, Blätter-Cursor und strenge Datumsangaben.
 
 Die Schema-Prüfung (`SchemaValidator`) kennt die Typen `object`, `array`,
@@ -1030,6 +1031,48 @@ werden dabei nicht angefasst.
 
 `McpKeyRepository` (das SQL) hat im Kit keine Tests; es wird in der
 Integrationssuite der ersten App (ProjektWerk) gegen eine echte Datenbank geprüft.
+
+### Größere Anfragen (optional, ab 1.32.0)
+
+Der Endpunkt liest den Rumpf einer Anfrage höchstens bis `RequestBody::MAX_BYTES`
+(1 MiB) und antwortet darüber mit 413. Werkzeuge, die Dateien als Base64 annehmen,
+brauchen mehr: Base64 macht eine Datei um ein Drittel größer, eine Datei von 10 MiB
+wird zu 13 981 016 Zeichen. Eine App mit solchen Werkzeugen lässt ihre
+`McpApp`-Klasse zusätzlich `McpRequestLimit` implementieren:
+
+```php
+public function maxRequestBytes(): int {
+	return 16 * 1024 * 1024;
+}
+```
+
+Der Wert muss zwischen `RequestBody::MAX_BYTES` (1 MiB) und
+`RequestBody::CEILING_BYTES` (32 MiB) liegen. Ein Wert außerhalb wirft eine
+`\LogicException`, wie ein falsches Schlüssel-Präfix. Jede Anfrage endet dann
+mit 500 und einem Logeintrag, es sei denn, sie wird wegen einer zu groß
+angegebenen Länge (`Content-Length` ab 19 Ziffern) schon vorher mit 413 abgewiesen. Apps ohne `McpRequestLimit` behalten 1 MiB.
+
+16 MiB tragen eine Datei von 10 MiB auch im ungünstigsten Fall: Base64 mit
+Zeilenumbruch nach 76 Zeichen (im JSON `\r\n`, +735 844), maskierte `/` (+218 453)
+und 16 KiB für Umschlag und Dateinamen ergeben 14 951 697 Byte.
+
+Hinweise für die App:
+
+- Die Grenze greift erst nach Anmeldung und Lizenzprüfung; vorher begrenzen
+  Webserver und PHP (`post_max_size`, `client_max_body_size`, `LimitRequestBody`,
+  Reverse-Proxy). Ein 413 vom Webserver kommt beim Client ohne JSON-RPC-Fehler an.
+- Vor dem Lesen vergleicht der Endpunkt den Header `Content-Length` mit der Grenze
+  und antwortet bei Überschreitung sofort mit 413, ohne den Rumpf zu lesen. Das ist
+  nur eine Vorprüfung: Fehlt der Header oder ist er nicht lesbar (etwa bei
+  `Transfer-Encoding: chunked`), liest `read()` wie bisher höchstens ein Byte über
+  der Grenze und lehnt dann ab.
+- Die Budgets je Person zählen erst Werkzeug-Aufrufe, nicht Anfragen und nicht
+  Bytes. Die harte Grenze für Größe und Menge der Anfragen setzen Webserver und
+  PHP; wer eine hohe App-Grenze setzt, prüft dort die Werte.
+- Rumpf, dekodierte Argumente und dekodierte Datei liegen kurz nebeneinander,
+  grob das Vier- bis Fünffache der Rumpfgröße (bei 16 MiB etwa 70 bis 80 MB).
+- Die Datei-Grenze eines Werkzeugs leitet die App aus ihrer eigenen Regel ab, nicht
+  aus `RequestBody::MAX_BYTES`.
 
 ### Im CI
 
