@@ -38,6 +38,8 @@ class McpEndpointTest extends TestCase {
 	private ?string $body = '{"jsonrpc":"2.0","id":1,"method":"ping"}';
 	private ?\Throwable $dispatchFailure = null;
 	private int $dispatched = 0;
+	private bool $declaredTooLarge = false;
+	private int $reads = 0;
 	private int $authCalls = 0;
 	private ?\Throwable $authCrash = null;
 	/** @var array<string, string>|null */
@@ -107,6 +109,19 @@ class McpEndpointTest extends TestCase {
 		$this->body = null;
 
 		$this->assertSame(413, $this->handle()->status);
+	}
+
+	public function testDeclaredTooLargeBodyIs413WithoutReading(): void {
+		$this->declaredTooLarge = true;
+
+		$this->assertSame(413, $this->handle()->status);
+		$this->assertSame(0, $this->reads);
+		$this->assertSame(0, $this->dispatched);
+	}
+
+	public function testBodyWithinTheDeclaredLimitIsReadOnce(): void {
+		$this->assertSame(200, $this->handle()->status);
+		$this->assertSame(1, $this->reads);
 	}
 
 	public function testFailingDispatchIs500WithoutDetails(): void {
@@ -202,7 +217,12 @@ class McpEndpointTest extends TestCase {
 		});
 
 		$body = $this->createStub(RequestBody::class);
-		$body->method('read')->willReturnCallback(fn (): ?string => $this->body);
+		$body->method('declaredTooLarge')->willReturnCallback(fn (): bool => $this->declaredTooLarge);
+		$body->method('read')->willReturnCallback(function (): ?string {
+			$this->reads++;
+
+			return $this->body;
+		});
 
 		$logger = new class($this->errors) extends AbstractLogger {
 			/** @param list<string> $errors */

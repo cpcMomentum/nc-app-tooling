@@ -12,7 +12,7 @@ namespace NcAppTooling\Mcp\Tests\TestApp;
 use NcAppTooling\Mcp\Core\McpApp;
 
 /** Die App-Seite einer Wegwerf-App, deren Antworten die Tests umstellen. */
-final class TestMcpApp implements McpApp {
+class TestMcpApp implements McpApp {
 
 	public bool $licensed = true;
 
