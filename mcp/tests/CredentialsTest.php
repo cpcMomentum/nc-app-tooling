@@ -33,12 +33,9 @@ use OCP\ICache;
 use OCP\ICacheFactory;
 use OCP\IAppConfig;
 use OCP\IConfig;
-use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\IUser;
 use OCP\IUserManager;
-use OCP\Security\Bruteforce\IThrottler;
-use OCP\Security\Bruteforce\MaxDelayReached;
 use PHPUnit\Framework\TestCase;
 use Psr\Log\AbstractLogger;
 
@@ -48,8 +45,6 @@ class CredentialsTest extends TestCase {
 	private const RESOURCE = 'https://cloud.example/apps/testapp/mcp';
 	private const CLIENT = 'claude-client';
 	private const KEY = 'tk_secret';
-	private const ADDRESS = '203.0.113.9';
-	private const ACTION = 'testapp_mcp_key';
 
 	private TestCredentialsApp $app;
 	private TokenValidator $validator;
@@ -69,11 +64,6 @@ class CredentialsTest extends TestCase {
 	/** @var list<AuthenticatedCaller> */
 	private array $used = [];
 	private int $resolveCalls = 0;
-	private bool $throttleMax = false;
-	/** @var list<array{string, string}> */
-	private array $delays = [];
-	/** @var list<array{string, string}> */
-	private array $attempts = [];
 
 	protected function setUp(): void {
 		$this->app = new TestCredentialsApp();
@@ -97,8 +87,6 @@ class CredentialsTest extends TestCase {
 		$this->assertSame('key', $caller->via);
 		$this->assertFalse($caller->readOnly);
 		$this->assertSame('k1', $caller->keyId);
-		$this->assertSame([[self::ADDRESS, self::ACTION]], $this->delays);
-		$this->assertSame([], $this->attempts);
 
 		$readOnly = $this->authenticator()->authenticate('Bearer tk_ro');
 		$this->assertSame('key:k2', $readOnly->clientId);
@@ -106,37 +94,35 @@ class CredentialsTest extends TestCase {
 		$this->assertSame('k2', $readOnly->keyId);
 	}
 
-	public function testUnknownKeyIs401RegistersAnAttemptAndLeavesNoCacheEntry(): void {
+	public function testUnknownKeyIs401AndLeavesNoCacheEntry(): void {
 		$this->noOidc();
 
 		$this->assertRejected(401, fn () => $this->authenticator()->authenticate('Bearer tk_unknown'));
 
-		$this->assertSame([[self::ACTION, self::ADDRESS]], $this->attempts);
 		$this->assertSame([], $this->cache);
 		$this->assertContains('warning: Schluessel ungueltig', $this->warnungen);
 		$this->assertSame([], $this->used);
 	}
 
-	public function testExpiredKeyIs401WithoutRegisteringAnAttempt(): void {
+	public function testExpiredKeyIs401(): void {
 		$this->noOidc();
 		$this->keys['tk_old'] = new ResolvedKey('anna', 'k9', false, true);
 
 		$this->assertRejected(401, fn () => $this->authenticator()->authenticate('Bearer tk_old'));
 
-		$this->assertSame([], $this->attempts);
 		$this->assertSame([], $this->used);
 		$this->assertContains('warning: Schluessel abgelaufen', $this->warnungen);
 	}
 
-	public function testMaxDelayOfTheThrottlerIs429WithoutLookingTheKeyUp(): void {
+	public function testManyUnknownKeysNeverLockOutAValidOne(): void {
 		$this->noOidc();
-		$this->throttleMax = true;
+		$authenticator = $this->authenticator();
+		for ($i = 0; $i < 50; $i++) {
+			$this->assertRejected(401, fn () => $authenticator->authenticate('Bearer tk_unknown' . $i));
+		}
 
-		$this->assertRejected(429, fn () => $this->authenticator()->authenticate('Bearer ' . self::KEY));
-
-		$this->assertSame(0, $this->resolveCalls);
-		$this->assertSame([], $this->attempts);
-		$this->assertContains('warning: zu viele Fehlversuche', $this->warnungen);
+		$this->assertSame('anna', $authenticator->authenticate('Bearer ' . self::KEY)->userId);
+		$this->assertSame([], $this->cache);
 	}
 
 	public function testKeysOfUsersTheWebUiWouldTurnAwayAre401(): void {
@@ -201,10 +187,8 @@ class CredentialsTest extends TestCase {
 		$plain = new TestMcpApp();
 		$store = $this->createMock(McpKeyStore::class);
 		$store->expects($this->never())->method($this->anything());
-		$throttler = $this->createMock(IThrottler::class);
-		$throttler->expects($this->never())->method($this->anything());
 
-		$this->assertRejected(401, fn () => $this->authenticator($plain, $store, $throttler)->authenticate('Bearer ' . self::KEY));
+		$this->assertRejected(401, fn () => $this->authenticator($plain, $store)->authenticate('Bearer ' . self::KEY));
 		$this->assertSame([], $this->cache);
 	}
 
@@ -235,7 +219,6 @@ class CredentialsTest extends TestCase {
 
 		$this->assertSame([], $this->used);
 		$this->assertSame(0, $this->resolveCalls);
-		$this->assertSame([], $this->delays);
 	}
 
 	public function testSettingsAreEnabledWithoutClientsOnlyForACredentialsApp(): void {
@@ -406,7 +389,7 @@ class CredentialsTest extends TestCase {
 		return $appConfig;
 	}
 
-	private function authenticator(?McpApp $app = null, ?McpKeyStore $store = null, ?IThrottler $throttler = null): BearerAuthenticator {
+	private function authenticator(?McpApp $app = null, ?McpKeyStore $store = null): BearerAuthenticator {
 		$settings = $this->createStub(McpSettings::class);
 		$settings->method('isEnabled')->willReturn(true);
 		$settings->method('resourceUrl')->willReturn(self::RESOURCE);
@@ -443,11 +426,8 @@ class CredentialsTest extends TestCase {
 		};
 
 		$store ??= $this->store();
-		$throttler ??= $this->throttler();
-		$request = $this->createStub(IRequest::class);
-		$request->method('getRemoteAddress')->willReturn(self::ADDRESS);
 
-		return new BearerAuthenticator($settings, $this->validator, $app ?? $this->app, $urls, $users, $apps, $time, $factory, $logger, $store, $request, $throttler);
+		return new BearerAuthenticator($settings, $this->validator, $app ?? $this->app, $urls, $users, $apps, $time, $factory, $logger, $store);
 	}
 
 	private function store(): McpKeyStore {
@@ -464,23 +444,6 @@ class CredentialsTest extends TestCase {
 		});
 
 		return $store;
-	}
-
-	private function throttler(): IThrottler {
-		$throttler = $this->createStub(IThrottler::class);
-		$throttler->method('sleepDelayOrThrowOnMax')->willReturnCallback(function (string $ip, string $action = ''): int {
-			$this->delays[] = [$ip, $action];
-			if ($this->throttleMax) {
-				throw new MaxDelayReached();
-			}
-
-			return 0;
-		});
-		$throttler->method('registerAttempt')->willReturnCallback(function (string $action, string $ip): void {
-			$this->attempts[] = [$action, $ip];
-		});
-
-		return $throttler;
 	}
 
 	/**
