@@ -1327,6 +1327,23 @@ Ein schlichtes `composer install` im Arbeitsbaum legt die ungescopten Pakete
 wieder neben `vendor/prefixed`. `nc-pack` und `nc-release-check` (Check 17)
 lassen ein solches Release scheitern.
 
+### Gehört vendor/ ins Git?
+
+Die Regel richtet sich danach, ob die App ihre Bibliotheken mit Strauss in einen
+eigenen Namensraum legt:
+
+| App | `vendor/` | Beispiele |
+|---|---|---|
+| mit Strauss (`extra.strauss` in `composer.json`) | im Git, gebaut mit `nc-vendor-build` | worktime, contractmanager |
+| Bibliotheken ohne Strauss | nicht im Git, `nc-pack` baut es beim Release | rechnungswerk |
+| `require` enthält nur `php` | nicht im Git, wird nicht ausgeliefert | projektwerk, vinarium |
+
+Liegt `vendor/` im Git, gehört `npx nc-vendor-check` in die CI der App, und
+`vendor` darf nicht in ihrer `.sync-exclude.lst` stehen, sonst fehlen die Dateien
+auf dem anderen Rechner. Liegt es nicht im Git, gehört `vendor` in die
+`.gitignore` und in die `.sync-exclude.lst`. Stellt eine App auf Strauss um,
+kommt `vendor/` im selben PR ins Git, und beide Einträge fallen weg.
+
 ### vendor/ im Release
 
 `nc-pack` holt `vendor/` nie aus dem Arbeitsbaum. Der ist per Nextcloud zwischen
