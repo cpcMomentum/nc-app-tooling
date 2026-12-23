@@ -15,11 +15,8 @@ use OCP\AppFramework\Http;
 use OCP\AppFramework\Utility\ITimeFactory;
 use OCP\ICache;
 use OCP\ICacheFactory;
-use OCP\IRequest;
 use OCP\IURLGenerator;
 use OCP\IUserManager;
-use OCP\Security\Bruteforce\IThrottler;
-use OCP\Security\Bruteforce\MaxDelayReached;
 use Psr\Log\LoggerInterface;
 
 /** Gültig entscheidet `oidc`; hier kommt hinzu, ob das Token für diesen Endpunkt und einen zugelassenen Client ist. */
@@ -43,8 +40,6 @@ class BearerAuthenticator {
 		ICacheFactory $cacheFactory,
 		private LoggerInterface $logger,
 		private McpKeyStore $keys,
-		private IRequest $request,
-		private IThrottler $throttler,
 	) {
 		$this->failures = $cacheFactory->createDistributed($app->appId() . '_mcp_authfail');
 	}
@@ -95,26 +90,15 @@ class BearerAuthenticator {
 	 * @throws McpAuthException
 	 */
 	private function authenticateKey(#[\SensitiveParameter] string $token): AuthenticatedCaller {
-		// Geraten wird über die Brute-Force-Bremse von Nextcloud je Adresse gebremst.
-		$action = $this->app->appId() . '_mcp_key';
-		$address = $this->request->getRemoteAddress();
-		try {
-			$this->throttler->sleepDelayOrThrowOnMax($address, $action);
-		} catch (MaxDelayReached) {
-			$this->rejected('zu viele Fehlversuche', 'key');
-			throw new McpAuthException(Http::STATUS_TOO_MANY_REQUESTS);
-		}
-
+		// Keine Bremse je Adresse: 256 Bit errät niemand, sie träfe nur gültige Schlüssel hinter derselben Adresse.
 		$key = $this->keys->resolve($token);
 		if ($key === null) {
-			$this->throttler->registerAttempt($action, $address);
 			$this->rejected('Schluessel ungueltig', 'key');
 			throw new McpAuthException(Http::STATUS_UNAUTHORIZED, $this->challenge('invalid_token'));
 		}
 
 		$clientId = AuthenticatedCaller::keyClientId($key->keyId);
 		if ($key->expired) {
-			// Ein echter, abgelaufener Schlüssel ist kein Ratversuch und zählt nicht für die Bremse.
 			$this->rejected('Schluessel abgelaufen', $clientId, $key->userId);
 			throw new McpAuthException(Http::STATUS_UNAUTHORIZED, $this->challenge('invalid_token'));
 		}

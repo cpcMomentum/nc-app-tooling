@@ -290,7 +290,7 @@ class McpKeyStoreTest extends TestCase {
 		$this->assertNull($this->store->blockedReason($caller));
 		$this->assertNull($this->repository->accessRows[1]['blocked_at']);
 
-		$this->assertSame(['TestWerk MCP: access blocked by admin on access 1', 'TestWerk MCP: access unblocked by admin on access 1'], $this->audit);
+		$this->assertSame(['TestWerk MCP: access blocked by admin on user anna', 'TestWerk MCP: access unblocked by admin on user anna'], $this->audit);
 		$this->assertFalse($this->store->block('admin', 99));
 		$this->assertFalse($this->store->unblock('admin', 99));
 		$this->assertCount(2, $this->audit);
@@ -304,6 +304,93 @@ class McpKeyStoreTest extends TestCase {
 		$this->store->block('admin', 1);
 
 		$this->assertNotNull($this->store->blockedReason($caller));
+	}
+
+	public function testABlockCoversEveryAccessOfThePersonIncludingANewKey(): void {
+		$first = $this->callerFor($this->store->resolve($this->store->create('anna', 'a', false)['token']));
+		$oauth = new AuthenticatedCaller('anna', 'claude-client');
+		$bert = new AuthenticatedCaller('bert', 'claude-client');
+		foreach ([$first, $oauth, $bert] as $caller) {
+			$this->store->used($caller);
+		}
+
+		$this->store->block('admin', 1);
+
+		$second = $this->callerFor($this->store->resolve($this->store->create('anna', 'b', false)['token']));
+		foreach ([$first, $oauth, $second, new AuthenticatedCaller('anna', 'other-client')] as $caller) {
+			$this->assertNotNull($this->store->blockedReason($caller), $caller->clientId);
+		}
+		$this->assertNull($this->store->blockedReason($bert));
+
+		// Entsperren über eine andere Zeile derselben Person hebt die ganze Sperre auf.
+		$this->store->unblock('admin', 2);
+		foreach ([$first, $oauth, $second] as $caller) {
+			$this->assertNull($this->store->blockedReason($caller), $caller->clientId);
+		}
+	}
+
+	public function testRevokingABlockedKeyDoesNotLiftTheBlock(): void {
+		$caller = $this->callerFor($this->store->resolve($this->store->create('anna', 'a', false)['token']));
+		$this->store->used($caller);
+		$this->store->block('admin', 1);
+
+		$this->assertTrue($this->store->revoke('anna', 1));
+
+		$this->assertSame([], $this->repository->keys);
+		$second = $this->callerFor($this->store->resolve($this->store->create('anna', 'b', false)['token']));
+		$this->assertNotNull($this->store->blockedReason($second));
+		$this->assertCount(1, $this->store->accesses(), 'der Admin braucht die Zeile zum Entsperren');
+	}
+
+	public function testUnblockRemovesTheRowsOfRevokedKeysOnly(): void {
+		foreach (['a', 'b'] as $name) {
+			$this->store->used($this->callerFor($this->store->resolve($this->store->create('anna', $name, false)['token'])));
+		}
+		$this->store->used(new AuthenticatedCaller('anna', 'claude-client'));
+		$this->store->block('admin', 1);
+		$this->store->revoke('anna', 1);
+
+		$this->assertTrue($this->store->unblock('admin', 1));
+
+		$this->assertSame(['key:2', 'claude-client'], array_column($this->store->accesses(), 'credential'));
+	}
+
+	public function testABlockFromAnOlderVersionOnASingleRowCountsForThePersonAndIsShownOnEveryRow(): void {
+		$laptop = new AuthenticatedCaller('anna', 'claude-client');
+		$phone = new AuthenticatedCaller('anna', 'other-client');
+		foreach ([$laptop, $phone, new AuthenticatedCaller('bert', 'claude-client')] as $caller) {
+			$this->store->used($caller);
+		}
+		$this->repository->accessRows[1]['blocked_at'] = $this->now;
+
+		$this->assertNotNull($this->store->blockedReason($phone));
+		$this->assertSame([$this->now, $this->now, null], array_column($this->store->accesses(), 'blockedAt'));
+
+		$this->store->unblock('admin', 2);
+		$this->assertNull($this->store->blockedReason($laptop));
+	}
+
+	public function testABlockThatFindsNoRowLeftIsNotReportedAsDone(): void {
+		$this->store->used($this->callerFor($this->store->resolve($this->store->create('anna', 'a', false)['token'])));
+		$this->audit = [];
+		$this->repository->beforeBlock = fn () => $this->store->revoke('anna', 1);
+
+		$this->assertFalse($this->store->block('admin', 1));
+
+		$this->assertSame(['TestWerk MCP: key revoked by anna on key 1'], $this->audit);
+	}
+
+	public function testBlockingAgainKeepsTheOriginalTimeAndUnblockingAnUnblockedPersonIsNotAudited(): void {
+		$this->store->used(new AuthenticatedCaller('anna', 'claude-client'));
+		$this->assertTrue($this->store->unblock('admin', 1));
+		$this->assertSame([], $this->audit);
+
+		$since = $this->now;
+		$this->store->block('admin', 1);
+		$this->now += 60;
+
+		$this->assertTrue($this->store->block('admin', 1));
+		$this->assertSame($since, $this->store->accesses()[0]['blockedAt']);
 	}
 
 	public function testAccessesListsAllWithKeyNamesForKeys(): void {

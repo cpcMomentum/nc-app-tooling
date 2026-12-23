@@ -20,6 +20,8 @@ final class InMemoryKeyRepository extends McpKeyRepository {
 	public array $accessRows = [];
 	/** Schreibzugriffe auf last_used, für die Drosselung */
 	public int $touches = 0;
+	/** Läuft unmittelbar vor dem Sperren, für den Wettlauf mit einem Widerruf */
+	public ?\Closure $beforeBlock = null;
 	private int $nextKey = 1;
 	private int $nextAccess = 1;
 
@@ -101,12 +103,27 @@ final class InMemoryKeyRepository extends McpKeyRepository {
 		$this->touches++;
 	}
 
-	public function setBlocked(int $id, ?int $blockedAt): void {
-		$this->accessRows[$id]['blocked_at'] = $blockedAt;
+	public function blockUser(string $userId, int $now): void {
+		if ($this->beforeBlock !== null) {
+			($this->beforeBlock)();
+		}
+		foreach ($this->accessRows as $id => $row) {
+			if ($row['user_id'] === $userId) {
+				$this->accessRows[$id]['blocked_at'] ??= $now;
+			}
+		}
 	}
 
-	public function deleteAccess(string $userId, string $credential): void {
-		$this->accessRows = array_filter($this->accessRows, static fn (array $row): bool => $row['user_id'] !== $userId || $row['credential'] !== $credential);
+	public function unblockUser(string $userId): void {
+		foreach ($this->accessRows as $id => $row) {
+			if ($row['user_id'] === $userId) {
+				$this->accessRows[$id]['blocked_at'] = null;
+			}
+		}
+	}
+
+	public function deleteUnblockedAccess(string $userId, string $credential): void {
+		$this->accessRows = array_filter($this->accessRows, static fn (array $row): bool => $row['user_id'] !== $userId || $row['credential'] !== $credential || $row['blocked_at'] !== null);
 	}
 
 	public function deleteAccessesForUser(string $userId): void {

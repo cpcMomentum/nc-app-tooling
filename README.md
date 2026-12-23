@@ -980,7 +980,12 @@ mit, die App liefert nur Namen und Oberfläche:
    Token genau einmal; wirft `McpKeyException` mit `LIMIT` oder `NAME`), `keysOf()`,
    `revoke()`, für die Administration `accesses()`, `block()`, `unblock()`,
    `keyDays()`, `setKeyDays()`. Lizenz und Rolle regelt die App wie bisher über
-   `McpApp::licensed()` und `refusal()`.
+   `McpApp::licensed()` und `refusal()`. **Auflisten und Widerrufen hängen nur am
+   eigenen Konto**, nicht an Rolle, Lizenz oder App-Zugriff: Wer den Zugriff verliert,
+   muss seine Schlüssel noch loswerden, sonst gelten sie wieder, sobald er zurückkommt.
+   Nur das Anlegen prüft beides. Ist die App für das Konto ganz gesperrt
+   (Gruppenfreigabe), weist Nextcloud die Anfrage schon vorher ab; dann hilft die
+   Sperre durch den Admin.
 4. Beim Löschen eines Kontos ruft die App `McpKeyStore::deleteForUser()`.
 
 Schlüssel kommen aus `McpKeyStore`: 256 Bit Zufall, gespeichert wird nur der
@@ -992,22 +997,32 @@ Widerrufen, Sperren und Entsperren erscheinen im Audit-Log, nur mit Kennungen.
 Hinweise für die App:
 
 - Der Konstruktor von `BearerAuthenticator` ist nur für die Dependency Injection
-  gedacht. Apps, deren eigene Tests ihn bauen, ergänzen `McpKeyStore`, `IRequest` und
-  `IThrottler` (für Apps ohne Schlüssel als Stubs mit `expects(never())`).
+  gedacht. Apps, deren eigene Tests ihn bauen, ergänzen `McpKeyStore` (für Apps ohne
+  Schlüssel als Stub mit `expects(never())`). `IRequest` und `IThrottler` entfallen
+  ab 1.33.0.
+- `block()` sperrt ab 1.33.0 die Person hinter der Zeile, nicht nur diesen Zugang:
+  alle ihre Schlüssel und OAuth-Clients, auch später angelegte. `unblock()` hebt das
+  über jede ihrer Zeilen auf. Ein Widerruf löscht die Sperre nicht. Schon vorher
+  gesperrte Einzelzugänge zählen nach dem Update als Sperre der Person. Die Oberfläche
+  sollte das so benennen („Person sperren“); `blockedAt` steht an jeder ihrer Zeilen,
+  Zeilen widerrufener Schlüssel bleiben bis zum Entsperren mit `keyName` null stehen.
+  Sperren lässt sich nur, wer schon einmal zugegriffen hat; `block()` liefert `false`,
+  wenn keine Zeile mehr da ist. Das Audit-Log nennt `user <Konto>` statt `access <id>`.
 - `block()`, `unblock()`, `accesses()` und `setKeyDays()` prüfen keine Berechtigung;
   die App ruft sie nur hinter ihrer eigenen Admin-Prüfung auf.
 - Abgelaufene Schlüssel stehen in `keysOf()` als `expired`, bis die Person sie
-  widerruft; mit einem abgelaufenen Schlüssel erscheint 401, ohne die Bremse zu füttern.
+  widerruft; mit einem abgelaufenen Schlüssel erscheint 401.
 - Das Limit von fünf Schlüsseln wird vor dem Einfügen geprüft; zwei gleichzeitige
   Anlegungen können es überschreiten, das ist harmlos.
 
 Schlüssel überspringen die oidc-Prüfungen (Typ, Client, Audience, Ablauf, Scope,
 `TokenValidator`), nicht aber die Konto-Prüfungen: Konto vorhanden und aktiv, App
-für das Konto freigegeben, `McpApp::refusal()`, danach die Sperrliste. Falsche
-Schlüssel bremst die Brute-Force-Bremse von Nextcloud (`IThrottler`, Aktion
-`<appId>_mcp_key`, je Adresse); ein Fehlzähler je Token im Cache entfällt. Der
-Fehlzähler der oidc-Tokens bleibt unverändert (429 nach zehn Versuchen). Ein
-oauth-Token auf einer solchen App durchläuft weiter alle oidc-Prüfungen.
+für das Konto freigegeben, `McpApp::refusal()`, danach die Sperrliste. Für
+Schlüssel gibt es ab 1.33.0 keine Fehlversuchsbremse: 256 Bit lassen sich nicht
+erraten, und eine Bremse je Adresse sperrte gültige Schlüssel hinter demselben NAT
+oder Proxy aus. Der Fehlzähler der oidc-Tokens bleibt unverändert (429 nach zehn
+Versuchen). Ein oauth-Token auf einer solchen App durchläuft weiter alle
+oidc-Prüfungen.
 
 Der `AuthenticatedCaller` trägt `via` (`oauth` oder `key`), `readOnly` und bei
 Schlüsseln `keyId`; der Schlüssel erscheint als `clientId` `key:<keyId>` in Log und
@@ -1026,8 +1041,8 @@ meldet sie dort nur, wenn OAuth genutzt wird, also oidc aktiv ist und Clients
 zugelassen sind.
 
 Apps ohne `McpCredentials` ändern sich nicht: ein schlüsselartiges Token wird
-wie bisher als ungültiges oidc-Token mit 401 abgewiesen; Speicher und Bremse
-werden dabei nicht angefasst.
+wie bisher als ungültiges oidc-Token mit 401 abgewiesen; der Speicher
+wird dabei nicht angefasst.
 
 `McpKeyRepository` (das SQL) hat im Kit keine Tests; es wird in der
 Integrationssuite der ersten App (ProjektWerk) gegen eine echte Datenbank geprüft.
