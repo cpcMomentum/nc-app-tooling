@@ -225,6 +225,7 @@ class BearerAuthenticatorTest extends TestCase {
 
 		$user = $this->createStub(IUser::class);
 		$user->method('isEnabled')->willReturnCallback(fn (): bool => $this->userEnabled);
+		$user->method('getUID')->willReturn('anna');
 		$users = $this->createStub(IUserManager::class);
 		$users->method('get')->willReturnCallback(fn (): ?IUser => $this->userExists ? $user : null);
 		$apps = $this->createStub(IAppManager::class);

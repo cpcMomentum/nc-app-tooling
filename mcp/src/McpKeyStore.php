@@ -164,7 +164,8 @@ class McpKeyStore {
 		$blocked = [];
 		foreach ($rows as $row) {
 			if ($row['blocked_at'] !== null) {
-				$blocked[(string)$row['user_id']] = (int)$row['blocked_at'];
+				$userId = (string)$row['user_id'];
+				$blocked[$userId] = min($blocked[$userId] ?? PHP_INT_MAX, (int)$row['blocked_at']);
 			}
 		}
 
@@ -210,9 +211,9 @@ class McpKeyStore {
 		$this->repository->unblockUser($userId);
 		$this->audit->recordAdmin($adminId, 'access unblocked', 'user ' . $userId);
 		$existing = array_map(static fn (array $key): string => self::credentialOf((int)$key['id']), $this->repository->findKeysForUser($userId));
-		foreach ($this->repository->accessesForUser($userId) as $access) {
-			if ($access['via'] === AuthenticatedCaller::VIA_KEY && !in_array($access['credential'], $existing, true)) {
-				$this->repository->deleteUnblockedAccess($userId, (string)$access['credential']);
+		foreach ($this->repository->accessesForUser($userId) as $row) {
+			if ($row['via'] === AuthenticatedCaller::VIA_KEY && !in_array($row['credential'], $existing, true)) {
+				$this->repository->deleteUnblockedAccess($userId, (string)$row['credential']);
 			}
 		}
 

@@ -94,6 +94,29 @@ class CredentialsTest extends TestCase {
 		$this->assertSame('k2', $readOnly->keyId);
 	}
 
+	public function testTheCallerCarriesTheCanonicalUserId(): void {
+		$this->noOidc();
+		$this->keys['tk_case'] = new ResolvedKey('ANNA', 'k3', false);
+
+		$this->assertSame('anna', $this->authenticator()->authenticate('Bearer tk_case')->userId);
+		$this->assertSame('anna', $this->used[0]->userId);
+	}
+
+	public function testTheOauthCallerCarriesTheCanonicalUserIdToo(): void {
+		$this->validator->method('userIdFor')->willReturn('ANNA');
+
+		$this->assertSame('anna', $this->authenticator()->authenticate('Bearer ' . $this->jwt(['sub' => 'ANNA']))->userId);
+		$this->assertSame('anna', $this->used[0]->userId);
+	}
+
+	public function testTheRefusalSeesTheCanonicalUserId(): void {
+		$this->noOidc();
+		$this->keys['tk_case'] = new ResolvedKey('ANNA', 'k3', false);
+		$this->app->refused = ['anna' => 'keine Rolle'];
+
+		$this->assertRejected(403, fn () => $this->authenticator()->authenticate('Bearer tk_case'));
+	}
+
 	public function testUnknownKeyIs401AndLeavesNoCacheEntry(): void {
 		$this->noOidc();
 
@@ -406,10 +429,14 @@ class CredentialsTest extends TestCase {
 		});
 		$factory = $this->createStub(ICacheFactory::class);
 		$factory->method('createDistributed')->willReturn($cache);
-		$user = $this->createStub(IUser::class);
-		$user->method('isEnabled')->willReturnCallback(fn (): bool => $this->userEnabled);
 		$users = $this->createStub(IUserManager::class);
-		$users->method('get')->willReturnCallback(fn (): ?IUser => $this->userExists ? $user : null);
+		$users->method('get')->willReturnCallback(function (string $uid): ?IUser {
+			$user = $this->createStub(IUser::class);
+			$user->method('getUID')->willReturn(strtolower($uid));
+			$user->method('isEnabled')->willReturn($this->userEnabled);
+
+			return $this->userExists ? $user : null;
+		});
 		$apps = $this->createStub(IAppManager::class);
 		$apps->method('isEnabledForUser')->willReturnCallback(fn (): bool => $this->appEnabledForUser);
 		$time = $this->createStub(ITimeFactory::class);

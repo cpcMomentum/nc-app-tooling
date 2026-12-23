@@ -81,7 +81,7 @@ class BearerAuthenticator {
 			throw new McpAuthException(Http::STATUS_UNAUTHORIZED, $this->challenge('invalid_token'));
 		}
 
-		$this->checkAccount($userId, $clientId);
+		$userId = $this->checkAccount($userId, $clientId);
 
 		return $this->finish(new AuthenticatedCaller($userId, $clientId));
 	}
@@ -103,9 +103,9 @@ class BearerAuthenticator {
 			throw new McpAuthException(Http::STATUS_UNAUTHORIZED, $this->challenge('invalid_token'));
 		}
 
-		$this->checkAccount($key->userId, $clientId);
+		$userId = $this->checkAccount($key->userId, $clientId);
 
-		return new AuthenticatedCaller($key->userId, $clientId, AuthenticatedCaller::VIA_KEY, $key->readOnly, $key->keyId);
+		return new AuthenticatedCaller($userId, $clientId, AuthenticatedCaller::VIA_KEY, $key->readOnly, $key->keyId);
 	}
 
 	private function tooManyFailures(string $failureKey): bool {
@@ -117,9 +117,10 @@ class BearerAuthenticator {
 	}
 
 	/**
+	 * @return string die Kennung, wie Nextcloud sie schreibt; Sperre und Budget vergleichen sie zeichengenau
 	 * @throws McpAuthException
 	 */
-	private function checkAccount(string $userId, string $clientId): void {
+	private function checkAccount(string $userId, string $clientId): string {
 		// Für eine #[PublicPage] prüft Nextcloud die Gruppenfreigabe der App nicht, also hier wie im Browser.
 		$user = $this->users->get($userId);
 		if ($user === null || !$user->isEnabled() || !$this->appManager->isEnabledForUser($this->app->appId(), $user)) {
@@ -127,11 +128,14 @@ class BearerAuthenticator {
 			throw new McpAuthException(Http::STATUS_UNAUTHORIZED, $this->challenge('invalid_token'));
 		}
 
+		$userId = $user->getUID();
 		$refusal = $this->app->refusal($userId);
 		if ($refusal !== null) {
 			$this->rejected($refusal, $clientId, $userId);
 			throw new McpAuthException(Http::STATUS_FORBIDDEN);
 		}
+
+		return $userId;
 	}
 
 	/**

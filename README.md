@@ -999,7 +999,8 @@ Hinweise für die App:
 - Der Konstruktor von `BearerAuthenticator` ist nur für die Dependency Injection
   gedacht. Apps, deren eigene Tests ihn bauen, ergänzen `McpKeyStore` (für Apps ohne
   Schlüssel als Stub mit `expects(never())`). `IRequest` und `IThrottler` entfallen
-  ab 1.33.0.
+  ab 1.33.0. Der `IUser`-Stub braucht dann `getUID()`, weil der Aufrufer die Kennung
+  trägt, wie Nextcloud sie schreibt.
 - `block()` sperrt ab 1.33.0 die Person hinter der Zeile, nicht nur diesen Zugang:
   alle ihre Schlüssel und OAuth-Clients, auch später angelegte. `unblock()` hebt das
   über jede ihrer Zeilen auf. Ein Widerruf löscht die Sperre nicht. Schon vorher
