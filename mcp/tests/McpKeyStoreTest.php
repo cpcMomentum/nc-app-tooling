@@ -370,6 +370,17 @@ class McpKeyStoreTest extends TestCase {
 		$this->assertNull($this->store->blockedReason($laptop));
 	}
 
+	public function testAccessesShowTheEarliestBlockTimeOfThePerson(): void {
+		foreach (['claude-client', 'other-client', 'third-client'] as $client) {
+			$this->store->used(new AuthenticatedCaller('anna', $client));
+		}
+		foreach ([1 => 50, 2 => 10, 3 => 30] as $id => $ago) {
+			$this->repository->accessRows[$id]['blocked_at'] = $this->now - $ago;
+		}
+
+		$this->assertSame(array_fill(0, 3, $this->now - 50), array_column($this->store->accesses(), 'blockedAt'));
+	}
+
 	public function testABlockThatFindsNoRowLeftIsNotReportedAsDone(): void {
 		$this->store->used($this->callerFor($this->store->resolve($this->store->create('anna', 'a', false)['token'])));
 		$this->audit = [];

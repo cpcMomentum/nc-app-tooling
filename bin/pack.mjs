@@ -19,6 +19,8 @@
  *   1. `git archive HEAD` — alle Quellen aus HEAD, respektiert die App-
  *      `.gitattributes export-ignore` (nc-app-tooling#21). So kann kein
  *      uncommitteter Feature-Code in den signierten Baum geraten.
+ *      Eine eingecheckte appinfo/signature.json faellt weg, sie gehoert zur
+ *      letzten Version.
  *   2. Build-Ausgabe js/ css/ aus dem Arbeitsbaum darueberlegen — die
  *      entsteht erst beim Bauen, liegt also nicht in HEAD. (Dass js/ zu HEAD
  *      passt, sichert nc-bundle-fresh im Schritt davor.) vendor/ kommt aus
@@ -78,6 +80,8 @@ const fertig = () => console.log(green('ok'))
 schritt('git archive HEAD')
 execFileSync('bash', ['-c', `git archive HEAD | tar -x -C '${bau}'`],
 	{ stdio: AUSFUEHRLICH ? 'inherit' : ['ignore', 'ignore', 'inherit'] })
+// Eingecheckt ist die Signatur der letzten Version; ohne sie meldet nc-release-check ein vergessenes Signieren.
+rmSync(join(bau, 'appinfo/signature.json'), { force: true })
 fertig()
 
 // 2. Build-Ausgabe js/ css/ aus dem Arbeitsbaum darueberlegen, vendor/ nur, wenn die
