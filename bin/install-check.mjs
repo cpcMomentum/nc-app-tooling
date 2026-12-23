@@ -165,14 +165,18 @@ function fehler(nr, text, details = '') {
 
 const tempOrdner = []
 
-function aufraeumen() {
-	for (const ordner of tempOrdner.splice(0)) rmSync(ordner, { recursive: true, force: true })
+function containerEntfernen() {
 	if (BEHALTEN && befunde.length) {
 		if (container.length) console.log(yellow(`\nContainer behalten: ${container.join(', ')} (docker rm -f …)`))
 		return
 	}
 	for (const name of container) spawnSync('docker', ['rm', '-f', name])
 	container.length = 0
+}
+
+function aufraeumen() {
+	for (const ordner of tempOrdner.splice(0)) rmSync(ordner, { recursive: true, force: true })
+	containerEntfernen()
 }
 // Der Ablauf ist synchron, Signal-Handler kaemen nie dran; ein abgekoppelter Waechter raeumt nach jedem Ende auf.
 if (!BEHALTEN) {
@@ -215,7 +219,8 @@ class Instanz {
 	}
 
 	einspielen(tarball) {
-		docker('cp', tarball, `${this.name}:/tmp/ic-app.tar.gz`)
+		const kopie = docker('cp', tarball, `${this.name}:/tmp/ic-app.tar.gz`)
+		if (kopie.code !== 0) scheitern(`${tarball} ist nicht in den Container kopierbar: ${kopie.aus.trim()}`)
 		docker('exec', this.name, 'chown', 'www-data', '/tmp/ic-app.tar.gz')
 		const r = this.php('einspielen', APP, '/tmp/ic-app.tar.gz')
 		if (r.code !== 0) scheitern(`${this.name}: Einspielen scheitert: ${r.aus.trim()}`)
@@ -324,7 +329,8 @@ function main() {
 	if (!vor) {
 		hinweis(14, 'uebersprungen (--ohne-upgrade)')
 	} else {
-		aufraeumen()
+		// Nur die Container: im Temp-Ordner liegt die gerade geladene Vorversion.
+		containerEntfernen()
 		const upgrade = new Instanz('upgrade')
 		upgrade.starten()
 		const alt = upgrade.einspielen(vor.pfad)

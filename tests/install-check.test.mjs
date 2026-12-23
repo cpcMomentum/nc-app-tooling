@@ -1,9 +1,14 @@
-// Der Lauf braucht Docker; hier stehen nur die Schluesse aus den Ausgaben, dort lag der Fehler.
+// Meist nur die Schluesse aus den Ausgaben; der Ablauf selbst laeuft gegen ein nachgestelltes docker.
 
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
+import { mkdirSync, readdirSync, symlinkSync, writeFileSync } from 'node:fs'
+import { join } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { gzipSync } from 'node:zlib'
 
 import { bewerteEinspielen, bewerteHttp, bewerteUpgrade, bewerteVorversion, githubRepo, integritaetOk, upgradePlan, vorversion } from '../bin/install-regeln.mjs'
+import { git, lauf, wegwerfApp } from './helfer.mjs'
 
 // --- Integritaet -------------------------------------------------------------
 
@@ -147,4 +152,37 @@ test('githubRepo: aus HTTPS- und SSH-URL', () => {
 	assert.equal(githubRepo('https://github.com/cpcMomentum/worktime.git'), 'cpcMomentum/worktime')
 	assert.equal(githubRepo('git@github.com:cpcMomentum/vinarium.git\n'), 'cpcMomentum/vinarium')
 	assert.equal(githubRepo('git@git.cpcmomentum.com:axel/x.git'), null)
+})
+
+// --- Ablauf ------------------------------------------------------------------
+
+/** Laesst nc-install-check mit nachgestelltem docker und curl laufen; Vorversion ist 1.0.0, neu ist 1.1.0. */
+function installCheck(...args) {
+	const app = wegwerfApp()
+	git(app, 'tag', 'v1.0.0')
+	git(app, 'remote', 'add', 'origin', app)
+	const ordner = Object.fromEntries(['pfad', 'zustand', 'tmp'].map((name) => [name, join(app, '.probe', name)]))
+	Object.values(ordner).forEach((o) => mkdirSync(o, { recursive: true }))
+	const fake = fileURLToPath(new URL('./fixtures/fake-nextcloud-docker.mjs', import.meta.url))
+	for (const name of ['docker', 'curl']) symlinkSync(fake, join(ordner.pfad, name))
+	const tarball = join(app, '.probe', 'testapp-v1.1.0.tar.gz')
+	writeFileSync(tarball, gzipSync('1.1.0'))
+	const r = lauf('install-check.mjs', app, [tarball, '--image', 'nextcloud:34', ...args],
+		{ PATH: `${ordner.pfad}:${process.env.PATH}`, FAKE_STATE: ordner.zustand, TMPDIR: ordner.tmp })
+	return { ...r, reste: readdirSync(ordner.tmp).filter((n) => n.startsWith('nc-install-check-')) }
+}
+
+test('ablauf: die von GitHub geladene Vorversion ist beim Upgrade noch da und wird danach geraeumt', () => {
+	const { code, ausgabe, reste } = installCheck()
+	assert.match(ausgabe, /von 1\.0\.0 auf 1\.1\.0/)
+	assert.equal(code, 0, ausgabe)
+	assert.deepEqual(reste, [])
+})
+
+test('ablauf: scheitert docker cp, nennt der Abbruch den Tarball statt einer fehlenden Version', () => {
+	const { code, ausgabe, reste } = installCheck('--vorversion', '/gibt/es/nicht.tar.gz')
+	assert.equal(code, 2, ausgabe)
+	assert.deepEqual(reste, [])
+	assert.match(ausgabe, /nicht\.tar\.gz.*nicht in den Container kopierbar/)
+	assert.doesNotMatch(ausgabe, /keine Version/)
 })
