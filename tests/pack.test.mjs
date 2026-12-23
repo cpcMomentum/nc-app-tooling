@@ -74,6 +74,17 @@ test('App-Store-Zertifikat und .htaccess werden gestrippt', () => {
 	assert.ok(!existsSync(join(baum, 'lib/vendor/tool/.htaccess')), '.htaccess haette raus gemusst (FilenameValidator)')
 })
 
+test('eine eingecheckte signature.json der letzten Version kommt nicht in den unsignierten Baum', () => {
+	const app = releaseFertig(wegwerfApp())
+	schreibe(app, 'appinfo/signature.json', '{"hashes":{"lib/Alt.php":"x"}}\n')
+	commit(app, 'Signatur der letzten Version')
+
+	const { code, baum, ausgabe } = pack(app)
+	assert.equal(code, 0, ausgabe)
+	assert.ok(!existsSync(join(baum, 'appinfo/signature.json')), 'alte Signatur im Pre-Sign-Baum')
+	assert.ok(existsSync(join(app, 'appinfo/signature.json')), 'der Arbeitsbaum bleibt unberuehrt')
+})
+
 test('export-ignore-Dev-Dateien kommen gar nicht erst in den Baum', () => {
 	const app = releaseFertig(wegwerfApp())
 
